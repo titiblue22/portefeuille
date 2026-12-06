@@ -210,26 +210,32 @@ function pr(p) { // un produit = somme de ses versements (DCA)
 }
 const agg = ps => ps.reduce((a, p) => { const x = pr(p); return {inv: a.inv + x.inv, cur: a.cur + x.cur, fr: a.fr + x.fr, pl: a.pl + x.pl}; }, {inv:0, cur:0, fr:0, pl:0});
 /* Immobilier : crédit (mensualité, capital restant dû) et valeurs d’un bien */
-function cred1(c) { // un crédit : mensualité du mois, capital restant dû, avancement (le différé ne génère pas d’intérêts ici)
-  const P = num(c.m), n = Math.round(num(c.y) * 12), df = Math.max(0, Math.min(n, Math.round(num(c.df)))), nr = n - df, r = num(c.t) / 1200;
+const mDiff = (a, b) => (+b.slice(0, 4) - +a.slice(0, 4)) * 12 + +b.slice(5, 7) - +a.slice(5, 7); // nombre de mois entre deux dates AAAA-MM-JJ
+const addM = (iso, k) => { const x = new Date(+iso.slice(0, 4), +iso.slice(5, 7) - 1 + k, 1); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-01`; };
+const calcPay = (P, taux, nr) => nr > 0 ? (taux ? P * (taux / 1200) / (1 - Math.pow(1 + taux / 1200, -nr)) : P / nr) : 0; // mensualité théorique, hors assurance
+function cred1(c) { // un crédit : mensualité, assurance (chacune avec sa date de début), capital restant dû, avancement (le différé ne génère pas d’intérêts ici)
+  const P = num(c.m), n = Math.round(num(c.y) * 12), dfm = c.dm && c.d ? mDiff(c.d, c.dm) : num(c.df), df = Math.max(0, Math.min(n, Math.round(dfm))), nr = n - df, r = num(c.t) / 1200;
   if (!(P > 0 && n > 0)) return null;
-  const d = c.d ? new Date(c.d + 'T12:00') : new Date(), t = new Date();
-  const m = Math.max(0, Math.min(n, (t.getFullYear() - d.getFullYear()) * 12 + t.getMonth() - d.getMonth()));
-  const mr = Math.max(0, Math.min(nr, m - df)); // mensualités de remboursement déjà payées
-  const pay = nr > 0 ? (r ? P * r / (1 - Math.pow(1 + r, -nr)) : P / nr) : 0;
-  const crd = m >= n ? 0 : nr > 0 ? (r ? P * (Math.pow(1 + r, nr) - Math.pow(1 + r, mr)) / (Math.pow(1 + r, nr) - 1) : P * (1 - mr / nr)) : P;
-  return {mens: m >= df && m < n ? pay : 0, crd, m, n, diff: m < df, deb: new Date(d.getFullYear(), d.getMonth() + df, 1), fin: new Date(d.getFullYear(), d.getMonth() + n, 1)};
+  const d = c.d ? new Date(c.d + 'T12:00') : new Date(), t = new Date(), mois = x => (t.getFullYear() - x.getFullYear()) * 12 + t.getMonth() - x.getMonth();
+  const m0 = mois(d), m = Math.max(0, Math.min(n, m0)), mr = Math.max(0, Math.min(nr, m - df)); // mr : mensualités de remboursement déjà payées
+  const pay = num(c.mp) > 0 ? num(c.mp) : calcPay(P, num(c.t), nr); // la mensualité saisie remplace le calcul
+  let crd = m >= n ? 0 : nr > 0 ? (r ? P * (Math.pow(1 + r, nr) - Math.pow(1 + r, mr)) / (Math.pow(1 + r, nr) - 1) : P * (1 - mr / nr)) : P;
+  const reel = num(c.rk) > 0 && !!c.rd; // capital communiqué par la banque : on repart de cette valeur à la date du relevé
+  if (reel) { const e = Math.max(0, mois(new Date(c.rd + 'T12:00'))); let bal = num(c.rk); for (let i = 1; i <= e && bal > 0; i++) if (m0 - e + i > df) bal = bal * (1 + r) - pay; crd = Math.max(0, bal); }
+  const a0 = c.ad || c.d, ma = a0 ? mois(new Date(a0 + 'T12:00')) : m0; // ma : mois écoulés depuis le début de l’assurance
+  const mens = m0 >= 0 && m >= df && m < n ? pay : 0, ass = ma >= 0 && m < n ? num(c.as) : 0;
+  return {mens, ass, tot: mens + ass, crd, m, n, diff: m < df, reel, rd: c.rd, pct: Math.min(100, Math.max(0, (P - crd) / P * 100)), deb: c.dm && c.d ? new Date(+c.dm.slice(0, 4), +c.dm.slice(5, 7) - 1, 1) : new Date(d.getFullYear(), d.getMonth() + df, 1), ad: a0 ? new Date(+a0.slice(0, 4), +a0.slice(5, 7) - 1, 1) : d, fin: new Date(d.getFullYear(), d.getMonth() + n, 1)};
 }
-function cred(b) { // somme de tous les crédits du bien
-  const list = (b.cr || []).map(c => ({c, k: cred1(c)}));
-  return {list, mens: list.reduce((a, o) => a + (o.k ? o.k.mens : 0), 0), crd: list.reduce((a, o) => a + (o.k ? o.k.crd : 0), 0)};
+function cred(b) { // somme de tous les crédits du bien (mensualités assurance comprise)
+  const list = (b.cr || []).map(c => ({c, k: cred1(c)})), sum = f => list.reduce((a, o) => a + (o.k ? f(o.k) : 0), 0);
+  return {list, mens: sum(k => k.tot), ass: sum(k => k.ass), crd: sum(k => k.crd)};
 }
 function bien(b) {
   if (b.mode === 'Location') return {loc: 1, net: 0, pv: 0, val: 0, mo: num(b.lo) + num(b.lc) + num(b.lt) / 12};
-  const c = cred(b), ach = num(b.pa), fn = num(b.fn), ap = num(b.ap), cost = ach + fn, val = num(b.rv) || ach; // plus-value = revente − (prix + frais de notaire)
-  return {loc: 0, c, ach, fn, ap, cost, val, pv: val - cost, net: val - c.crd, mo: c.mens + (num(b.ch) + num(b.tf)) / 12};
+  const c = cred(b), ach = num(b.pa), fn = num(b.fn), ap = num(b.ap), cost = ach + fn, val = num(b.rv) || ach, lp = num(b.lp), mo = c.mens + (num(b.ch) + num(b.tf)) / 12; // plus-value = revente − (prix + frais de notaire)
+  return {loc: 0, c, ach, fn, ap, cost, val, pv: val - cost, net: val - c.crd, mo, lp, rb: cost ? lp * 12 / cost * 100 : 0, rn: cost ? (lp * 12 - num(b.ch) - num(b.tf)) / cost * 100 : 0, cf: lp - mo};
 }
-const totIm = () => S.im.reduce((a, b) => { const x = bien(b); return {net: a.net + x.net, pv: a.pv + x.pv, mo: a.mo + x.mo}; }, {net: 0, pv: 0, mo: 0});
+const totIm = () => S.im.reduce((a, b) => { const x = bien(b); return {net: a.net + x.net, pv: a.pv + x.pv, mo: a.mo + x.mo, me: a.me + (x.loc ? 0 : x.c.mens), lp: a.lp + (x.loc ? 0 : x.lp)}; }, {net: 0, pv: 0, mo: 0, me: 0, lp: 0});
 const bInv = b => agg(b.e.flatMap(e => e.p));
 const totInv = () => agg(S.inv.flatMap(b => b.e.flatMap(e => e.p)));
 const plTxt = x => `<span class="${x.pl >= 0 ? 'pos' : 'neg'}">${x.pl > 0 && !S.set.hide ? '+' : ''}${money(x.pl)} (${pctf(x.inv ? x.pl / x.inv * 100 : 0)})</span>`;
@@ -333,13 +339,18 @@ function vInv() {
 const restePret = b => { const r = num(b.pa) + num(b.fn) - num(b.ap) - (b.cr || []).reduce((a, c) => a + num(c.m), 0); return r > 0 && num(b.pa) > 0 ? Math.round(r) : ''; }; // montant restant à emprunter, proposé pour un nouveau crédit
 function kForm(bid, kid) {
   const b = fb('im', bid), c = kid ? b.cr.find(x => x.id === kid) : {type: 'Prêt immobilier classique', m: restePret(b), t: '', y: '', d: b.d || today(), df: ''};
-  openSheet(kid ? 'Modifier le crédit' : 'Nouveau crédit', F.s('type', 'Type de crédit', CT, c.type) + F.n('m', 'Montant emprunté (€)', c.m, 'required') + F.n('t', 'Taux annuel (%), 0 pour un PTZ', c.t) + F.n('y', 'Durée totale (années)', c.y, 'required') + F.d('d', 'Date de début', c.d) + F.n('df', 'Différé de remboursement (mois), facultatif', c.df), {
-    ok: f => { const v = {type: f.get('type'), m: num(f.get('m')), t: num(f.get('t')), y: num(f.get('y')), d: f.get('d'), df: num(f.get('df'))}; kid ? Object.assign(c, v) : b.cr.push({id: uid(), ...v}); },
+  openSheet(kid ? 'Modifier le crédit' : 'Nouveau crédit', F.s('type', 'Type de crédit', CT, c.type) + F.n('m', 'Montant emprunté (€)', c.m, 'required') + F.n('t', 'Taux annuel (%), 0 pour un PTZ', c.t) + F.n('y', 'Durée totale (années)', c.y, 'required') + F.d('d', 'Date de début', c.d) + F.d('dm', 'Date du premier remboursement (vide si dès le début)', c.dm || (num(c.df) > 0 && c.d ? addM(c.d, num(c.df)) : '')) + F.n('mp', 'Mensualité (€ par mois), vide pour la calculer', c.mp) + '<div class="sub kest" style="margin-top:6px"></div>' + F.n('as', 'Assurance emprunteur (€ par mois), facultatif', c.as) + F.d('ad', 'Date de début de l’assurance (vide si dès le début)', c.ad) + F.n('rk', 'Capital restant dû réel (€) selon votre banque, facultatif', c.rk) + F.d('rd', 'Date de ce relevé', c.rd), {
+    ok: f => { const v = {type: f.get('type'), m: num(f.get('m')), t: num(f.get('t')), y: num(f.get('y')), d: f.get('d'), dm: f.get('dm'), df: f.get('dm') && f.get('d') ? Math.max(0, mDiff(f.get('d'), f.get('dm'))) : 0, ad: f.get('ad'), mp: f.get('mp').trim() === '' ? '' : num(f.get('mp')), as: num(f.get('as')), rk: f.get('rk').trim() === '' ? '' : num(f.get('rk')), rd: f.get('rd') || (num(f.get('rk')) > 0 ? today() : '')}; kid ? Object.assign(c, v) : b.cr.push({id: uid(), ...v}); },
     del: kid && (() => { b.cr = b.cr.filter(x => x !== c); }),
     init: f => { // le taux se pré-remplit selon le type tant qu’il n’a pas été modifié à la main
       const t = f.elements.t; if (kid) t.dataset.m = 1;
       f.addEventListener('input', e => { if (e.target === t) t.dataset.m = 1; });
       f.addEventListener('change', e => { if (e.target.name === 'type' && !t.dataset.m) t.value = e.target.value in CTX ? CTX[e.target.value] : ''; });
+      const est = () => { // estimation de la mensualité pendant la saisie
+        const n = Math.round(num(f.elements.y.value) * 12), nr = n - Math.min(n, f.elements.dm.value && f.elements.d.value ? Math.max(0, mDiff(f.elements.d.value, f.elements.dm.value)) : 0), P = num(f.elements.m.value);
+        f.querySelector('.kest').textContent = P > 0 && nr > 0 ? 'Mensualité calculée : ' + nf.format(calcPay(P, num(f.elements.t.value), nr)) + ' (hors assurance)' : '';
+      };
+      f.addEventListener('input', est); f.addEventListener('change', est); est();
     }
   });
 }
@@ -347,30 +358,33 @@ const kv = (l, v) => `<div class="row" style="padding:3px 0"><span class="sub">$
 const sg = n => `<span class="${n >= 0 ? 'pos' : 'neg'}">${n > 0 && !S.set.hide ? '+' : ''}${money(n)}</span>`;
 const fm = d => d.toLocaleDateString('fr-FR', {month: '2-digit', year: 'numeric'});
 function credRow(b, c, k) {
-  return `<div class="item clk" data-a="editK" data-b="${b.id}" data-c="${c.id}"><div class="row"><b>${esc(c.type)}</b><span class="sub">${k ? 'fin ' + fm(k.fin) : 'à compléter'}</span></div>` + (k ?
-    kv('Emprunté', money(num(c.m)) + ', ' + rate(num(c.t)) + ', ' + num(c.y) + ' ans') + (k.diff ? kv('Remboursement différé', 'jusqu’en ' + fm(k.deb)) : kv('Mensualité', money(k.mens))) + kv('Capital restant dû', money(k.crd)) +
-    `<div class="bar"><i style="width:${(k.m / k.n * 100).toFixed(0)}%;background:var(--acc)"></i></div><div class="sub">${k.m} mois écoulés sur ${k.n}</div>` : '') + '</div>';
+  return `<div class="item clk" data-a="editK" data-b="${b.id}" data-c="${c.id}"><div class="row"><b>${esc(c.type)}</b>${k ? `<b>${k.diff && !k.ass ? 'remboursement différé' : money(k.tot) + ' par mois'}</b>` : '<span class="sub">à compléter</span>'}</div>` + (k ?
+    kv('Emprunté', money(num(c.m)) + ', ' + rate(num(c.t)) + ', ' + num(c.y) + ' ans') + (k.diff ? kv('Début des remboursements', fm(k.deb)) : kv('Mensualité hors assurance', money(k.mens))) + (num(c.as) > 0 ? kv('Assurance emprunteur', k.ass ? money(k.ass) + ' par mois, depuis ' + fm(k.ad) : k.m >= k.n ? 'terminée' : money(num(c.as)) + ' par mois, à partir de ' + fm(k.ad)) : '') +
+    kv('Capital restant dû', money(k.crd) + (k.reel ? ' (relevé du ' + dfr(k.rd) + ')' : '')) + kv('Fin du crédit', fm(k.fin)) +
+    `<div class="bar"><i style="width:${k.pct.toFixed(0)}%;background:var(--acc)"></i></div><div class="row sub"><span>${k.pct.toFixed(0)} % du capital remboursé</span><span>${k.m} mois sur ${k.n}</span></div>` : '') + '</div>';
 }
 function imCard(b) {
   const x = bien(b);
   let d;
   if (x.loc) d = kv('Loyer', money(num(b.lo)) + ' par mois') + kv('Charges', money(num(b.lc)) + ' par mois') + kv('Taxe d’ordures ménagères', money(num(b.lt)) + ' par an') + kv('<b>Total mensuel</b>', '<b>' + money(x.mo) + '</b>') + kv('Total annuel', money(x.mo * 12));
   else d = kv('Prix d’achat', money(x.ach) + (b.d ? ', le ' + dfr(b.d) : '')) + kv('Valeur de revente estimée', money(x.val)) + (x.fn > 0 ? kv('Frais de notaire', money(x.fn)) + kv('Coût d’acquisition total', money(x.cost)) : '') + (x.ap > 0 ? kv('Apport personnel', money(x.ap) + (x.cost ? ' (' + (x.ap / x.cost * 100).toFixed(0) + ' % du coût)' : '')) + kv('Reste à financer', money(Math.max(0, x.cost - x.ap))) : '') + kv('Plus-value éventuelle', sg(x.pv) + ' (' + pctf(x.cost ? x.pv / x.cost * 100 : 0) + ')') +
-    x.c.list.map(o => credRow(b, o.c, o.k)).join('') + (x.c.list.length > 1 ? kv('Mensualités totales', money(x.c.mens)) + kv('Capital restant dû total', money(x.c.crd)) : '') + `<button class="btn full" data-a="addK" data-b="${b.id}">Ajouter un crédit</button>` +
-    kv('Taxe foncière', money(num(b.tf)) + ' par an') + kv('Charges', money(num(b.ch)) + ' par an') + kv('<b>Coût mensuel total</b>', '<b>' + money(x.mo) + '</b>');
+    x.c.list.map(o => credRow(b, o.c, o.k)).join('') + (x.c.list.length ? kv('<b>Mensualité totale des crédits</b>', '<b>' + money(x.c.mens) + ' par mois</b>') + (x.c.list.length > 1 ? kv('Capital restant dû total', money(x.c.crd)) : '') : '') + `<button class="btn full" data-a="addK" data-b="${b.id}">Ajouter un crédit</button>` +
+    kv('Taxe foncière', money(num(b.tf)) + ' par an') + kv('Charges', money(num(b.ch)) + ' par an') +
+    (x.lp > 0 ? kv('Loyer perçu', money(x.lp) + ' par mois') + kv('Rendement brut', f2.format(x.rb) + ' %') + kv('Rendement net (avant crédit)', f2.format(x.rn) + ' %') : '') +
+    kv('<b>Coût mensuel total</b>', '<b>' + money(x.mo) + '</b>') + (x.lp > 0 ? kv('<b>Bilan mensuel (loyer moins coût)</b>', '<b>' + sg(x.cf) + '</b>') : '');
   return `<div class="card"><div class="hd"><div><b>${esc(b.nom)}</b><div class="sub"><span class="tag">${esc(b.type)}</span> <span class="tag">${esc(b.mode)}</span></div></div>${x.loc ? '' : `<div class="r"><div class="sub">Valeur nette</div><b>${money(x.net)}</b></div>`}<button class="ib" data-a="editI" data-b="${b.id}" aria-label="Modifier le bien">${ic(ICONS.dots)}</button></div><div style="margin-top:10px">${d}</div></div>`;
 }
 function vIm() {
   const t = totIm();
-  return `<div class="card"><div class="sub">Valeur nette immobilière (revente moins crédit restant)</div><div class="big">${money(t.net)}</div><div class="sub">Plus-value éventuelle : ${sg(t.pv)}</div><div class="sub">Coût mensuel total : ${money(t.mo)}</div></div>` +
+  return `<div class="card"><div class="sub">Valeur nette immobilière (revente moins crédit restant)</div><div class="big">${money(t.net)}</div><div class="sub">Plus-value éventuelle : ${sg(t.pv)}</div><div class="sub">Mensualités de crédit : ${money(t.me)} par mois</div><div class="sub">Coût mensuel total : ${money(t.mo)}</div>${t.lp > 0 ? `<div class="sub">Loyers perçus : ${money(t.lp)} par mois</div><div class="sub">Bilan mensuel (loyers moins coût total) : ${sg(t.lp - t.mo)}</div>` : ''}</div>` +
     (S.im.length ? '' : '<div class="empty">Aucun bien pour le moment.</div>') + S.im.map(imCard).join('') + '<button class="btn full" data-a="addI">Ajouter un bien</button>';
 }
 function iForm(b) {
   const n = !b; b = b || {type:'Appartement', mode:'Propriété', nom:''};
   openSheet(n ? 'Nouveau bien' : 'Modifier le bien', F.t('nom', 'Nom (ex. Appartement Lyon)', b.nom, 'required') + F.s('type', 'Type de bien', IT, b.type) + F.s('mode', 'Statut', ['Propriété', 'Location'], b.mode) +
-    '<div data-g="P">' + F.n('pa', 'Prix d’achat (€)', b.pa) + F.d('d', 'Date d’achat', b.d) + F.n('fn', 'Frais de notaire (€)', b.fn) + F.n('ap', 'Apport personnel (€)', b.ap) + F.n('ch', 'Charges (€ par an)', b.ch) + F.n('tf', 'Taxe foncière (€ par an)', b.tf) + F.n('rv', 'Valeur de revente estimée (€)', b.rv) + '<div class="sub" style="margin-top:12px">Les crédits (prêt principal, PTZ, etc.) s’ajoutent ensuite depuis la fiche du bien.</div></div>' +
+    '<div data-g="P">' + F.n('pa', 'Prix d’achat (€)', b.pa) + F.d('d', 'Date d’achat', b.d) + F.n('fn', 'Frais de notaire (€)', b.fn) + F.n('ap', 'Apport personnel (€)', b.ap) + F.n('ch', 'Charges (€ par an)', b.ch) + F.n('tf', 'Taxe foncière (€ par an)', b.tf) + F.n('lp', 'Loyer perçu si le bien est loué (€ par mois)', b.lp) + F.n('rv', 'Valeur de revente estimée (€)', b.rv) + '<div class="sub" style="margin-top:12px">Les crédits (prêt principal, PTZ, etc.) s’ajoutent ensuite depuis la fiche du bien.</div></div>' +
     '<div data-g="L">' + F.n('lo', 'Loyer (€ par mois)', b.lo) + F.n('lc', 'Charges (€ par mois)', b.lc) + F.n('lt', 'Taxe d’ordures ménagères (€ par an)', b.lt) + '</div>', {
-    ok: f => { const v = {nom: f.get('nom').trim(), type: f.get('type'), mode: f.get('mode'), d: f.get('d')}; ['pa', 'fn', 'ap', 'ch', 'tf', 'rv', 'lo', 'lc', 'lt'].forEach(k => { v[k] = f.get(k).trim() === '' ? '' : num(f.get(k)); }); n ? S.im.push({id: uid(), ...v, cr: []}) : Object.assign(b, v); },
+    ok: f => { const v = {nom: f.get('nom').trim(), type: f.get('type'), mode: f.get('mode'), d: f.get('d')}; ['pa', 'fn', 'ap', 'ch', 'tf', 'lp', 'rv', 'lo', 'lc', 'lt'].forEach(k => { v[k] = f.get(k).trim() === '' ? '' : num(f.get(k)); }); n ? S.im.push({id: uid(), ...v, cr: []}) : Object.assign(b, v); },
     del: n ? 0 : () => { S.im = S.im.filter(x => x !== b); },
     init: f => { const u = () => { const l = f.elements.mode.value === 'Location'; f.querySelector('[data-g=P]').hidden = l; f.querySelector('[data-g=L]').hidden = !l; }; f.elements.mode.addEventListener('change', u); u(); }
   });
@@ -393,7 +407,7 @@ function render() {
 /* ===================== Feuilles modales ===================== */
 let SH = null;
 function openSheet(title, body, o = {}) {
-  closeSheet(1);
+  closeSheet(1); document.querySelectorAll('.ov').forEach(o => o.remove());
   const ov = document.createElement('div'); ov.className = 'ov';
   ov.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="sh">${o.ok ? '<button class="lk" data-a="close">Annuler</button>' : '<span></span>'}<b>${esc(title)}</b>${o.ok ? '<button class="lk b" type="submit" form="f">OK</button>' : '<button class="lk b" data-a="close">Terminé</button>'}</div>
     ${o.ok ? `<form id="f" class="sb">${body}</form>` : `<div class="sb">${body}</div>`}${o.del ? '<div class="sb"><button class="btn full del" data-a="del">Supprimer</button></div>' : ''}</div>`;
@@ -533,8 +547,8 @@ function demo() {
       {id: id(), nom: 'Yomoni', col: '#ffcc00', e: [env('PER', [prod('ETF', 'ETF Monde (PER)', '', 56, dca(100, 50, 56))])]}
     ],
     im: [
-      {id: id(), nom: 'Appartement Lyon', type: 'Appartement', mode: 'Propriété', pa: 210000, fn: 16000, ap: 56000, d: '2021-09-01', cr: [{id: id(), type: 'Prêt immobilier classique', m: 130000, t: 3.2, y: 20, d: '2021-09-01', df: 0}, {id: id(), type: 'PTZ', m: 40000, t: 0, y: 20, d: '2021-09-01', df: 120}], ch: 1400, tf: 1150, rv: 245000},
-      {id: id(), nom: 'Garage', type: 'Garage', mode: 'Propriété', pa: 18000, fn: 1400, ap: 19400, d: '2023-03-01', cr: [], ch: 150, tf: 120, rv: 20500},
+      {id: id(), nom: 'Appartement Lyon', type: 'Appartement', mode: 'Propriété', pa: 210000, fn: 16000, ap: 56000, d: '2021-09-01', cr: [{id: id(), type: 'Prêt immobilier classique', m: 130000, t: 3.2, y: 20, d: '2021-09-01', df: 0, as: 38}, {id: id(), type: 'PTZ', m: 40000, t: 0, y: 20, d: '2021-09-01', dm: '2031-09-01', df: 120, as: 12, ad: '2021-09-01'}], ch: 1400, tf: 1150, rv: 245000, lp: 950},
+      {id: id(), nom: 'Garage', type: 'Garage', mode: 'Propriété', pa: 18000, fn: 1400, ap: 19400, d: '2023-03-01', cr: [], ch: 150, tf: 120, rv: 20500, lp: 90},
       {id: id(), nom: 'Résidence principale (location)', type: 'Appartement', mode: 'Location', lo: 780, lc: 60, lt: 110}
     ]
   };
