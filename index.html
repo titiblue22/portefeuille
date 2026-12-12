@@ -67,9 +67,10 @@ svg.seg circle,.seg{animation:dr .9s cubic-bezier(.2,.8,.2,1)}
 .lk.b{font-weight:600;justify-self:end}
 .sb{padding:4px 16px 16px;display:block}
 label{display:block;font-size:13px;color:var(--tx2);margin:12px 0 0}
-input,select{display:block;width:100%;margin-top:5px;font:inherit;font-size:16px;color:var(--tx);background:var(--card);border:0;border-radius:12px;padding:12px 14px;outline:0}
+input,select,textarea{display:block;width:100%;margin-top:5px;font:inherit;font-size:16px;color:var(--tx);background:var(--card);border:0;border-radius:12px;padding:12px 14px;outline:0}
 input{-webkit-appearance:none;appearance:none}
-input:focus,select:focus{box-shadow:0 0 0 2px var(--acc)}
+textarea{resize:vertical;min-height:80px}
+input:focus,select:focus,textarea:focus{box-shadow:0 0 0 2px var(--acc)}
 .sws{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px}
 .sw{width:30px;height:30px;border-radius:50%;border:0;cursor:pointer;transition:transform .15s,box-shadow .15s}
 .sw.on{box-shadow:0 0 0 3px var(--bg),0 0 0 5px currentColor}
@@ -81,26 +82,13 @@ input:focus,select:focus{box-shadow:0 0 0 2px var(--acc)}
 .toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 64px);transform:translate(-50%,-20px);z-index:30;background:var(--glass);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);box-shadow:var(--sh);padding:10px 18px;border-radius:20px;font-size:14px;font-weight:600;opacity:0;transition:.3s;pointer-events:none}
 .toast.on{opacity:1;transform:translate(-50%,0)}
 .cc{width:30px;height:30px;padding:0;margin:0;border:0;border-radius:50%;background:none;cursor:pointer}
+.chk{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.chk label{margin:0;display:flex;align-items:center;gap:6px;background:var(--card);border-radius:12px;padding:8px 12px;font-size:14px;color:var(--tx)}
+.chk input{width:18px;height:18px;padding:0;margin:0;-webkit-appearance:auto;appearance:auto}
 [hidden]{display:none!important}
 .clk{cursor:pointer}.clk:active{opacity:.55}
 details{margin-top:6px}summary{font-size:13px;color:var(--acc);cursor:pointer;padding:4px 0}
 .lot{padding:8px 0 8px 10px;border-top:.5px solid var(--sep);font-size:14px}
-#print{display:none}
-/* ===== Impression / export PDF : rapport clair, sans éléments interactifs ===== */
-@media print{
-  :root:root:root{color-scheme:light;--bg:#fff;--card:#fff;--tx:#000;--tx2:#555;--sep:#ccc;--fill:#e8e8ed;--sh:none}
-  header,nav,main,.toast,.ov{display:none!important}
-  #print{display:block}
-  body{background:#fff}
-  *{-webkit-print-color-adjust:exact;print-color-adjust:exact;animation:none!important}
-  #print h1{font-size:26px;margin:0 0 2px}
-  #print h2{font-size:20px;margin:22px 0 4px;padding-bottom:4px;border-bottom:1px solid var(--sep);break-after:avoid}
-  #print .card{box-shadow:none;border:1px solid var(--sep);margin:10px 0}
-  #print .item,#print .env{break-inside:avoid}
-  #print .snaps{max-height:none;overflow:visible}
-  #print summary:not(.keep){display:none}
-  #print summary.keep{margin-bottom:4px}
-}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -114,7 +102,6 @@ details{margin-top:6px}summary{font-size:13px;color:var(--acc);cursor:pointer;pa
 <main class="fade"></main>
 <nav></nav>
 <div class="toast" id="toast"></div>
-<div id="print"></div>
 <input type="file" id="file" accept=".json,application/json" hidden>
 
 <script>
@@ -127,6 +114,13 @@ const EV = ['PEA','PEA-PME','CTO','Assurance-vie UC','PER','Autre'];
 const PT = ['ETF','Action','Obligation','SCPI','Crypto','Unité de compte','Fonds croissance','Autre'];
 const CT = ['Prêt immobilier classique','PTZ','Éco-PTZ','Prêt Action Logement','Prêt à l’accession sociale (PAS)','Prêt conventionné (PC)','Prêt relais','Prêt travaux','Autre'];
 const CTX = {'PTZ':0, 'Éco-PTZ':0, 'Prêt Action Logement':1}; // taux proposés par défaut
+const COMMO = ['Transports en commun', 'Écoles', 'Commerces', 'Santé (médecin, pharmacie)', 'Crèche', 'Restaurants', 'Parcs et espaces verts', 'Gare ou autoroute'];
+const ETATS = ['—', 'Neuf', 'Très bon état', 'Bon état', 'À rafraîchir', 'À rénover'];
+const ORIENT = ['—', 'Nord', 'Nord-Est', 'Est', 'Sud-Est', 'Sud', 'Sud-Ouest', 'Ouest', 'Nord-Ouest', 'Traversant'];
+const VUES = ['—', 'Dégagée', 'Vis-à-vis', 'Sur rue', 'Sur cour', 'Sur jardin', 'Sur parc', 'Sur mer', 'Sur montagne', 'Autre'];
+const DPE = ['—', 'A', 'B', 'C', 'D', 'E', 'F', 'G'];
+const DPEC = {A:'#319834', B:'#33cc31', C:'#cbfc34', D:'#fbfe06', E:'#fccc2f', F:'#fc9935', G:'#fc0205'}; // couleurs officielles de l’étiquette énergie
+const GESC = {A:'#e6dcf5', B:'#d5bdf0', C:'#c39ee8', D:'#b07fdf', E:'#9a5fd2', F:'#8340c0', G:'#6a23a8'}; // étiquette climat (GES)
 const IT = ['Maison','Appartement','Garage','Terrain','Local commercial','Autre'];
 const COL = ['#007aff','#34c759','#ff9500','#ff3b30','#af52de','#ff2d55','#5ac8fa','#ffcc00','#5856d6','#8e8e93','#30b0c7','#00c7be','#32ade6','#ff6482','#a2845e','#bf5af2','#ff6b35','#6ac4a0','#1d3557','#d4a373'];
 const BANQUES = [['Crédit Agricole','#34c759'],['BNP Paribas','#34c759'],['Société Générale','#ff3b30'],['LCL','#5856d6'],['Crédit Mutuel','#007aff'],['CIC','#ff3b30'],['Caisse d’Épargne','#ff3b30'],['Banque Populaire','#5ac8fa'],['La Banque Postale','#007aff'],['HSBC','#ff3b30'],['Crédit du Nord','#007aff'],['Boursorama','#ff2d55'],['Fortuneo','#34c759'],['Hello bank!','#5ac8fa'],['ING','#ff9500'],['Monabanq','#ff2d55'],['Revolut','#8e8e93'],['N26','#5ac8fa'],['Trade Republic','#8e8e93'],['Degiro','#5856d6'],['Interactive Brokers','#ff3b30'],['Bourse Direct','#007aff'],['Linxea','#af52de'],['Yomoni','#ffcc00']];
@@ -195,7 +189,7 @@ const pctf = n => (n > 0 ? '+' : '') + f2.format(n) + ' %';
 const rate = n => new Intl.NumberFormat('fr-FR', {maximumFractionDigits:3}).format(n || 0) + ' %';
 const qf = n => new Intl.NumberFormat('fr-FR', {maximumFractionDigits:8}).format(n || 0);
 const dfr = d => new Date(d + 'T12:00').toLocaleDateString('fr-FR');
-const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const today = (d = new Date()) => { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const fb = (k, id) => S[k].find(x => x.id === id);
 let tt; function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 2200); }
 
@@ -232,8 +226,8 @@ function cred(b) { // somme de tous les crédits du bien (mensualités assurance
 }
 function bien(b) {
   if (b.mode === 'Location') return {loc: 1, net: 0, pv: 0, val: 0, mo: num(b.lo) + num(b.lc) + num(b.lt) / 12};
-  const c = cred(b), ach = num(b.pa), fn = num(b.fn), ap = num(b.ap), cost = ach + fn, val = num(b.rv) || ach, lp = num(b.lp), mo = c.mens + (num(b.ch) + num(b.tf)) / 12; // plus-value = revente − (prix + frais de notaire)
-  return {loc: 0, c, ach, fn, ap, cost, val, pv: val - cost, net: val - c.crd, mo, lp, rb: cost ? lp * 12 / cost * 100 : 0, rn: cost ? (lp * 12 - num(b.ch) - num(b.tf)) / cost * 100 : 0, cf: lp - mo};
+  const c = cred(b), ach = num(b.pa), fn = num(b.fn), ap = num(b.ap), cost = ach + fn, val = num(b.rv) || ach, lp = num(b.lp), mo = c.mens + (num(b.ch) + num(b.cc) + num(b.tf)) / 12; // plus-value = revente − (prix + frais de notaire)
+  return {loc: 0, c, ach, fn, ap, cost, val, pv: val - cost, net: val - c.crd, mo, lp, rb: cost ? lp * 12 / cost * 100 : 0, rn: cost ? (lp * 12 - num(b.ch) - num(b.cc) - num(b.tf)) / cost * 100 : 0, cf: lp - mo};
 }
 const totIm = () => S.im.reduce((a, b) => { const x = bien(b); return {net: a.net + x.net, pv: a.pv + x.pv, mo: a.mo + x.mo, me: a.me + (x.loc ? 0 : x.c.mens), lp: a.lp + (x.loc ? 0 : x.lp)}; }, {net: 0, pv: 0, mo: 0, me: 0, lp: 0});
 const bInv = b => agg(b.e.flatMap(e => e.p));
@@ -356,6 +350,17 @@ function kForm(bid, kid) {
 }
 const kv = (l, v) => `<div class="row" style="padding:3px 0"><span class="sub">${l}</span><span>${v}</span></div>`;
 const sg = n => `<span class="${n >= 0 ? 'pos' : 'neg'}">${n > 0 && !S.set.hide ? '+' : ''}${money(n)}</span>`;
+function carac(b) { // caractéristiques du bien : étiquettes + lignes de détail (rien si rien n’est renseigné)
+  const tags = [num(b.su) > 0 && qf(num(b.su)) + ' m²', num(b.np) > 0 && qf(num(b.np)) + (num(b.np) > 1 ? ' pièces' : ' pièce'), num(b.tr) > 0 && 'terrain ' + qf(num(b.tr)) + ' m²', num(b.an) > 0 && 'construit en ' + Math.round(num(b.an)), b.et, b.or && 'orientation ' + b.or, b.vu && 'vue ' + b.vu.toLowerCase()].filter(Boolean).map(x => `<span class="tag">${esc(x)}</span>`);
+  if (DPEC[b.dp]) tags.push(`<span class="tag" style="background:${DPEC[b.dp]};color:#000;font-weight:700">DPE ${b.dp}</span>`);
+  if (GESC[b.gs]) tags.push(`<span class="tag" style="background:${GESC[b.gs]};color:${'ABC'.includes(b.gs) ? '#000' : '#fff'};font-weight:700">GES ${b.gs}</span>`);
+  const co = [...(b.co || []), ...(b.cx ? [b.cx] : [])].join(', '), prop = b.mode !== 'Location';
+  const l = (b.ge ? kv('Situation', esc(b.ge)) : '') + (b.en ? kv('Environnement', esc(b.en)) : '') + (co ? kv('Commodités', esc(co)) : '') +
+    (b.tv || num(b.tm) > 0 ? kv('Travaux à prévoir', esc(b.tv || '') + (num(b.tm) > 0 ? (b.tv ? ', ' : '') + '≈ ' + money(num(b.tm)) : '')) : '') +
+    (prop && num(b.tm) > 0 ? kv('Coût d’acquisition avec travaux', money(num(b.pa) + num(b.fn) + num(b.tm))) : '');
+  const note = b.nt ? `<div class="sub" style="margin-top:6px;white-space:pre-wrap">${esc(b.nt)}</div>` : '';
+  return tags.length || l || note ? `<div style="margin-top:10px">${tags.length ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px">${tags.join('')}</div>` : ''}${l}${note}</div>` : '';
+}
 const fm = d => d.toLocaleDateString('fr-FR', {month: '2-digit', year: 'numeric'});
 function credRow(b, c, k) {
   return `<div class="item clk" data-a="editK" data-b="${b.id}" data-c="${c.id}"><div class="row"><b>${esc(c.type)}</b>${k ? `<b>${k.diff && !k.ass ? 'remboursement différé' : money(k.tot) + ' par mois'}</b>` : '<span class="sub">à compléter</span>'}</div>` + (k ?
@@ -367,27 +372,170 @@ function imCard(b) {
   const x = bien(b);
   let d;
   if (x.loc) d = kv('Loyer', money(num(b.lo)) + ' par mois') + kv('Charges', money(num(b.lc)) + ' par mois') + kv('Taxe d’ordures ménagères', money(num(b.lt)) + ' par an') + kv('<b>Total mensuel</b>', '<b>' + money(x.mo) + '</b>') + kv('Total annuel', money(x.mo * 12));
-  else d = kv('Prix d’achat', money(x.ach) + (b.d ? ', le ' + dfr(b.d) : '')) + kv('Valeur de revente estimée', money(x.val)) + (x.fn > 0 ? kv('Frais de notaire', money(x.fn)) + kv('Coût d’acquisition total', money(x.cost)) : '') + (x.ap > 0 ? kv('Apport personnel', money(x.ap) + (x.cost ? ' (' + (x.ap / x.cost * 100).toFixed(0) + ' % du coût)' : '')) + kv('Reste à financer', money(Math.max(0, x.cost - x.ap))) : '') + kv('Plus-value éventuelle', sg(x.pv) + ' (' + pctf(x.cost ? x.pv / x.cost * 100 : 0) + ')') +
+  else d = kv('Prix d’achat', money(x.ach) + (b.d ? ', le ' + dfr(b.d) : '')) + (num(b.su) > 0 ? kv('Prix d’achat au m²', money(x.ach / num(b.su))) : '') + kv('Valeur de revente estimée', money(x.val) + (num(b.su) > 0 ? ' (' + money(x.val / num(b.su)) + ' par m²)' : '')) + (x.fn > 0 ? kv('Frais de notaire', money(x.fn)) + kv('Coût d’acquisition total', money(x.cost)) : '') + (x.ap > 0 ? kv('Apport personnel', money(x.ap) + (x.cost ? ' (' + (x.ap / x.cost * 100).toFixed(0) + ' % du coût)' : '')) + kv('Reste à financer', money(Math.max(0, x.cost - x.ap))) : '') + kv('Plus-value éventuelle', sg(x.pv) + ' (' + pctf(x.cost ? x.pv / x.cost * 100 : 0) + ')') +
     x.c.list.map(o => credRow(b, o.c, o.k)).join('') + (x.c.list.length ? kv('<b>Mensualité totale des crédits</b>', '<b>' + money(x.c.mens) + ' par mois</b>') + (x.c.list.length > 1 ? kv('Capital restant dû total', money(x.c.crd)) : '') : '') + `<button class="btn full" data-a="addK" data-b="${b.id}">Ajouter un crédit</button>` +
-    kv('Taxe foncière', money(num(b.tf)) + ' par an') + kv('Charges', money(num(b.ch)) + ' par an') +
+    kv('Taxe foncière', money(num(b.tf)) + ' par an') + (num(b.cc) > 0 ? kv('Charges de copropriété', money(num(b.cc)) + ' par an') : '') + kv(num(b.cc) > 0 ? 'Autres charges' : 'Charges', money(num(b.ch)) + ' par an') +
     (x.lp > 0 ? kv('Loyer perçu', money(x.lp) + ' par mois') + kv('Rendement brut', f2.format(x.rb) + ' %') + kv('Rendement net (avant crédit)', f2.format(x.rn) + ' %') : '') +
     kv('<b>Coût mensuel total</b>', '<b>' + money(x.mo) + '</b>') + (x.lp > 0 ? kv('<b>Bilan mensuel (loyer moins coût)</b>', '<b>' + sg(x.cf) + '</b>') : '');
-  return `<div class="card"><div class="hd"><div><b>${esc(b.nom)}</b><div class="sub"><span class="tag">${esc(b.type)}</span> <span class="tag">${esc(b.mode)}</span></div></div>${x.loc ? '' : `<div class="r"><div class="sub">Valeur nette</div><b>${money(x.net)}</b></div>`}<button class="ib" data-a="editI" data-b="${b.id}" aria-label="Modifier le bien">${ic(ICONS.dots)}</button></div><div style="margin-top:10px">${d}</div></div>`;
+  return `<div class="card"><div class="hd"><div><b>${esc(b.nom)}</b><div class="sub"><span class="tag">${esc(b.type)}</span> <span class="tag">${esc(b.mode)}</span></div></div>${x.loc ? '' : `<div class="r"><div class="sub">Valeur nette</div><b>${money(x.net)}</b></div>`}<button class="ib" data-a="editI" data-b="${b.id}" aria-label="Modifier le bien">${ic(ICONS.dots)}</button></div>${carac(b)}<div style="margin-top:10px">${d}</div></div>`;
 }
 function vIm() {
   const t = totIm();
   return `<div class="card"><div class="sub">Valeur nette immobilière (revente moins crédit restant)</div><div class="big">${money(t.net)}</div><div class="sub">Plus-value éventuelle : ${sg(t.pv)}</div><div class="sub">Mensualités de crédit : ${money(t.me)} par mois</div><div class="sub">Coût mensuel total : ${money(t.mo)}</div>${t.lp > 0 ? `<div class="sub">Loyers perçus : ${money(t.lp)} par mois</div><div class="sub">Bilan mensuel (loyers moins coût total) : ${sg(t.lp - t.mo)}</div>` : ''}</div>` +
     (S.im.length ? '' : '<div class="empty">Aucun bien pour le moment.</div>') + S.im.map(imCard).join('') + '<button class="btn full" data-a="addI">Ajouter un bien</button>';
 }
+const caracForm = b => '<label style="margin-top:20px;color:var(--tx)"><b>Caractéristiques du bien</b></label>' +
+  F.n('su', 'Surface (m²)', b.su) + F.n('tr', 'Superficie du terrain (m²), si existant', b.tr) + F.n('np', 'Nombre de pièces', b.np) + F.n('an', 'Année de construction', b.an) +
+  F.s('et', 'État du logement', ETATS, b.et || '—') + F.t('tv', 'Travaux à prévoir', b.tv) + F.n('tm', 'Budget travaux estimé (€)', b.tm) +
+  F.t('ge', 'Situation géographique (adresse, quartier, ville)', b.ge) + F.t('en', 'Environnement (calme, résidentiel, bord de rivière…)', b.en) +
+  '<label>Commodités accessibles</label><div class="chk">' + COMMO.map(c => `<label><input type="checkbox" name="co" value="${esc(c)}"${(b.co || []).includes(c) ? ' checked' : ''}>${esc(c)}</label>`).join('') + '</div>' + F.t('cx', 'Autres commodités', b.cx) +
+  F.s('or', 'Orientation', ORIENT, b.or || '—') + F.s('vu', 'Type de vue', VUES, b.vu || '—') + F.s('dp', 'DPE (étiquette énergie)', DPE, b.dp || '—') + F.s('gs', 'GES (étiquette climat)', DPE, b.gs || '—') +
+  `<label>Notes<textarea name="nt" rows="4" placeholder="Syndic, voisinage, points à vérifier…">${esc(b.nt)}</textarea></label>`;
 function iForm(b) {
   const n = !b; b = b || {type:'Appartement', mode:'Propriété', nom:''};
   openSheet(n ? 'Nouveau bien' : 'Modifier le bien', F.t('nom', 'Nom (ex. Appartement Lyon)', b.nom, 'required') + F.s('type', 'Type de bien', IT, b.type) + F.s('mode', 'Statut', ['Propriété', 'Location'], b.mode) +
-    '<div data-g="P">' + F.n('pa', 'Prix d’achat (€)', b.pa) + F.d('d', 'Date d’achat', b.d) + F.n('fn', 'Frais de notaire (€)', b.fn) + F.n('ap', 'Apport personnel (€)', b.ap) + F.n('ch', 'Charges (€ par an)', b.ch) + F.n('tf', 'Taxe foncière (€ par an)', b.tf) + F.n('lp', 'Loyer perçu si le bien est loué (€ par mois)', b.lp) + F.n('rv', 'Valeur de revente estimée (€)', b.rv) + '<div class="sub" style="margin-top:12px">Les crédits (prêt principal, PTZ, etc.) s’ajoutent ensuite depuis la fiche du bien.</div></div>' +
-    '<div data-g="L">' + F.n('lo', 'Loyer (€ par mois)', b.lo) + F.n('lc', 'Charges (€ par mois)', b.lc) + F.n('lt', 'Taxe d’ordures ménagères (€ par an)', b.lt) + '</div>', {
-    ok: f => { const v = {nom: f.get('nom').trim(), type: f.get('type'), mode: f.get('mode'), d: f.get('d')}; ['pa', 'fn', 'ap', 'ch', 'tf', 'lp', 'rv', 'lo', 'lc', 'lt'].forEach(k => { v[k] = f.get(k).trim() === '' ? '' : num(f.get(k)); }); n ? S.im.push({id: uid(), ...v, cr: []}) : Object.assign(b, v); },
+    '<div data-g="P">' + F.n('pa', 'Prix d’achat (€)', b.pa) + F.d('d', 'Date d’achat', b.d) + F.n('fn', 'Frais de notaire (€)', b.fn) + F.n('ap', 'Apport personnel (€)', b.ap) + F.n('cc', 'Charges de copropriété (€ par an)', b.cc) + F.n('ch', 'Autres charges (assurance, entretien…) (€ par an)', b.ch) + F.n('tf', 'Taxe foncière (€ par an)', b.tf) + F.n('lp', 'Loyer perçu si le bien est loué (€ par mois)', b.lp) + F.n('rv', 'Valeur de revente estimée (€)', b.rv) + '<div class="sub" style="margin-top:12px">Les crédits (prêt principal, PTZ, etc.) s’ajoutent ensuite depuis la fiche du bien.</div></div>' +
+    '<div data-g="L">' + F.n('lo', 'Loyer (€ par mois)', b.lo) + F.n('lc', 'Charges (€ par mois)', b.lc) + F.n('lt', 'Taxe d’ordures ménagères (€ par an)', b.lt) + '</div>' + caracForm(b), {
+    ok: f => { const v = {nom: f.get('nom').trim(), type: f.get('type'), mode: f.get('mode'), d: f.get('d')}; ['pa', 'fn', 'ap', 'ch', 'tf', 'lp', 'rv', 'lo', 'lc', 'lt', 'cc', 'su', 'tr', 'np', 'an', 'tm'].forEach(k => { v[k] = f.get(k).trim() === '' ? '' : num(f.get(k)); });
+      ['ge', 'en', 'cx', 'tv', 'et', 'or', 'vu', 'dp', 'gs', 'nt'].forEach(k => { const x = f.get(k).trim(); v[k] = x === '—' ? '' : x; }); v.co = f.getAll('co'); n ? S.im.push({id: uid(), ...v, cr: []}) : Object.assign(b, v); },
     del: n ? 0 : () => { S.im = S.im.filter(x => x !== b); },
     init: f => { const u = () => { const l = f.elements.mode.value === 'Location'; f.querySelector('[data-g=P]').hidden = l; f.querySelector('[data-g=L]').hidden = !l; }; f.elements.mode.addEventListener('change', u); u(); }
   });
+}
+
+/* ===================== Export PDF : fichier généré directement (sans impression ni bibliothèque) ===================== */
+// largeurs des caractères ASCII 32 à 126 de Helvetica (HR) et Helvetica-Bold (HB), pour aligner et couper les lignes
+const HR = '278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584'.split(',').map(Number);
+const HB = '278,333,474,556,556,889,722,238,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,333,333,584,584,584,611,975,722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,667,778,722,667,611,722,667,944,667,667,611,333,278,333,584,556,333,556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,611,611,389,556,333,611,556,778,556,556,500,389,280,389,584'.split(',').map(Number);
+const WIN = {'€':0x80, '…':0x85, '‘':0x91, '’':0x92, '“':0x93, '”':0x94, '•':0x95, '–':0x96, '—':0x97, 'œ':0x9c, 'Œ':0x8c, '−':0x2d}; // caractères hors Latin-1 présents dans l’encodage WinAnsi
+const SP = /[\u00a0\u202f\u2009]/g;
+function cw(ch, b) { // largeur d’un caractère (millièmes d’em)
+  const c = ch.charCodeAt(0);
+  if (c >= 32 && c <= 126) return (b ? HB : HR)[c - 32];
+  const base = ch.normalize('NFD')[0];
+  if (base !== ch && base.charCodeAt(0) < 127) return cw(base, b);
+  return {'€':556, '’':b ? 278 : 222, '–':556, '—':1000, '…':1000, '•':350, '°':400, '²':333, '«':556, '»':556, '×':584, 'œ':944, 'Œ':1000}[ch] ?? 556;
+}
+const pdfEnc = t => [...String(t).replace(SP, ' ')].map(ch => { const c = ch.charCodeAt(0); return c < 256 ? ch : String.fromCharCode(WIN[ch] || 63); }).join('').replace(/[\\()]/g, m => '\\' + m);
+const hex2rgb = h => /^#[0-9a-f]{6}$/i.test(h) ? [1, 3, 5].map(i => (parseInt(h.slice(i, i + 2), 16) / 255).toFixed(3)).join(' ') : '0 0 0';
+const hsl2hex = (h, s, l) => { const a = s * Math.min(l, 1 - l), f = n => { const k = (n + h / 30) % 12; return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); }; return '#' + f(0) + f(8) + f(4); };
+
+function newPdf() { // mini-rédacteur de PDF : titres, lignes, barres et courbe, avec saut de page automatique
+  const W = 595.28, H = 841.89, M = 42, CW = W - 2 * M, pages = []; let c, y;
+  const np = () => { c = []; pages.push(c); y = H - M; }; np();
+  const tw = (t, b, s) => [...String(t).replace(SP, ' ')].reduce((a, ch) => a + cw(ch, b), 0) * s / 1000;
+  const tx = (x, yy, t, s, b, col) => c.push(`BT /F${b ? 2 : 1} ${s} Tf ${col || '0 0 0'} rg ${x.toFixed(1)} ${yy.toFixed(1)} Td (${pdfEnc(t)}) Tj ET`);
+  const ens = h => { if (y - h < M + 10) np(); };
+  const fit = (t, mw, b, s) => { if (tw(t, b, s) <= mw) return t; let u = t; while (u.length > 1 && tw(u + '…', b, s) > mw) u = u.slice(0, -1); return u + '…'; };
+  const wrap = (t, mw, s) => { const out = []; let l = ''; String(t).split(/\s+/).forEach(w => { const n = l ? l + ' ' + w : w; if (l && tw(n, 0, s) > mw) { out.push(l); l = w; } else l = n; }); if (l) out.push(l); return out; };
+  return {
+    h1(t) { ens(48); y -= 16; tx(M, y - 14, t, 17, 1); y -= 24; c.push(`0.82 0.82 0.85 RG 0.6 w ${M} ${y.toFixed(1)} m ${W - M} ${y.toFixed(1)} l S`); y -= 8; },
+    h2(t, col) { ens(30); y -= 8; tx(M, y - 11, fit(t, CW, 1, 11.5), 11.5, 1, hex2rgb(col)); y -= 17; },
+    row(l, r, o = {}) { const s = o.s || 10, x = M + (o.ind || 0); ens(s + 6); const rw = tw(r, o.b, s); tx(W - M - rw, y - s, r, s, o.b, o.col && hex2rgb(o.col)); tx(x, y - s, fit(l, CW - (o.ind || 0) - rw - 10, o.b, s), s, o.b); y -= s + 5; },
+    sub(t, o = {}) { wrap(t, CW - (o.ind || 0), 8.5).forEach(l => { ens(12); tx(M + (o.ind || 0), y - 8.5, l, 8.5, 0, '0.42 0.42 0.45'); y -= 11; }); },
+    bar(f, col, ind = 0) { ens(12); const w = CW - ind; c.push(`0.91 0.91 0.93 rg ${M + ind} ${(y - 6).toFixed(1)} ${w.toFixed(1)} 5 re f ${hex2rgb(col)} rg ${M + ind} ${(y - 6).toFixed(1)} ${(w * Math.max(0, Math.min(1, f))).toFixed(1)} 5 re f`); y -= 11; },
+    gap(n) { y -= n; },
+    chart(pts, col) { // courbe d’évolution
+      const h = 120; ens(h + 14); const top = y - 4, bot = top - h, t0 = pts[0].t, t1 = pts[pts.length - 1].t, vs = pts.map(p => p.v), mn = Math.min(...vs), mx = Math.max(...vs);
+      const X = t => M + (t1 > t0 ? (t - t0) / (t1 - t0) : .5) * CW, Y = v => bot + 6 + (v - mn) / ((mx - mn) || 1) * (h - 12);
+      c.push(`0.82 0.82 0.85 RG 0.5 w ${M} ${bot.toFixed(1)} ${CW.toFixed(1)} ${h} re S ${hex2rgb(col)} RG 1.8 w 1 j ` + pts.map((p, i) => `${X(p.t).toFixed(1)} ${Y(p.v).toFixed(1)} ${i ? 'l' : 'm'}`).join(' ') + ' S');
+      y = bot - 6;
+    },
+    build(title) {
+      const n = pages.length, F = f => `<< /Type /Font /Subtype /Type1 /BaseFont /${f} /Encoding /WinAnsiEncoding >>`;
+      pages.forEach((p, i) => p.push(`BT /F1 8 Tf 0.45 0.45 0.48 rg ${M} 22 Td (${pdfEnc(title + ' - page ' + (i + 1) + '/' + n)}) Tj ET`));
+      const o = [null, '<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Kids [${pages.map((_, i) => (5 + 2 * i) + ' 0 R').join(' ')}] /Count ${n} >>`, F('Helvetica'), F('Helvetica-Bold')];
+      pages.forEach((p, i) => { const s = p.join('\n'); o.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${6 + 2 * i} 0 R >>`, `<< /Length ${s.length} >>\nstream\n${s}\nendstream`); });
+      let out = '%PDF-1.4\n'; const off = [];
+      for (let i = 1; i < o.length; i++) { off[i] = out.length; out += `${i} 0 obj\n${o[i]}\nendobj\n`; }
+      const x = out.length;
+      out += `xref\n0 ${o.length}\n0000000000 65535 f \n` + off.slice(1).map(v => String(v).padStart(10, '0') + ' 00000 n \n').join('') + `trailer\n<< /Size ${o.length} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF`;
+      return new Blob([Uint8Array.from(out, ch => ch.charCodeAt(0))], {type: 'application/pdf'});
+    }
+  };
+}
+
+function rapportPdf() { // rapport complet du profil actif (les montants sont toujours affichés en clair)
+  const d = newPdf(), eur = n => nf.format(n || 0), pc = n => f2.format(n) + ' %', sg2 = n => (n > 0 ? '+' : '') + eur(n), pv = (x, b) => sg2(x.pl) + ' (' + pctf(b ? x.pl / b * 100 : 0) + ')';
+  const e = totEp(), ti = totInv(), tm = totIm(), tot = e.s + ti.cur + tm.net, nom = prof().nom;
+  d.h1(nom); d.sub('Rapport du ' + new Date().toLocaleDateString('fr-FR'));
+  d.h2('Synthèse', S.set.col.ov); d.row('Patrimoine total', eur(tot), {b: 1, s: 13});
+  [['Épargne', e.s, S.set.col.ep], ['Investissements', ti.cur, S.set.col.inv], ['Immobilier (valeur nette)', tm.net, S.set.col.im]].forEach(([n, v, col]) => { d.row(n, eur(v) + (tot > 0 ? '   ' + pc(v / tot * 100) : ''), {col}); d.bar(tot > 0 ? v / tot : 0, col); });
+
+  d.h1('Épargne'); d.row('Total épargne', eur(e.s), {b: 1}); d.sub('Intérêts annuels estimés : ' + eur(e.i));
+  S.ep.forEach(b => {
+    const x = bEp(b); d.h2(b.nom + '  -  ' + eur(x.s), b.col); d.sub('Intérêts estimés : ' + eur(x.i) + ' par an');
+    b.c.forEach(k => {
+      const s = num(k.solde), pf = num(k.plaf);
+      d.row(k.nom || k.type, eur(s), {ind: 8}); d.sub((k.nom ? k.type + ', ' : '') + 'taux ' + rate(num(k.taux)) + ', environ ' + eur(s * num(k.taux) / 100) + ' par an', {ind: 8});
+      if (pf > 0) { const p = s / pf * 100; d.bar(Math.min(1, p / 100), hsl2hex(Math.min(100, p) * 1.2, .75, .45), 8); d.sub(Math.round(p) + ' % du plafond (' + eur(pf) + '), ' + (s > pf ? 'plafond dépassé' : eur(pf - s) + ' disponibles'), {ind: 8}); }
+    });
+  });
+
+  d.h1('Investissements'); d.row('Valeur actuelle', eur(ti.cur), {b: 1}); d.sub('Investi ' + eur(ti.inv) + ', frais ' + eur(ti.fr) + ', plus-value ' + pv(ti, ti.inv));
+  S.inv.forEach(b => {
+    const x = bInv(b); d.h2(b.nom + '  -  ' + eur(x.cur), b.col); d.sub('Plus-value ' + pv(x, x.inv));
+    b.e.forEach(en => {
+      const y = agg(en.p); d.row(en.nom || en.type, eur(y.cur), {b: 1, ind: 8}); d.sub('Investi ' + eur(y.inv) + ', frais ' + eur(y.fr) + ', plus-value ' + pv(y, y.inv), {ind: 8});
+      en.p.forEach(p => {
+        const z = pr(p); d.row(p.nom, eur(z.cur), {ind: 16});
+        d.sub(p.type + (p.isin ? ', ' + p.isin : '') + ' - ' + qf(z.q) + ' parts, prix de revient ' + eur(z.pru) + ', cours ' + eur(num(p.pc)) + ', investi ' + eur(z.inv) + ', frais ' + eur(z.fr) + ', plus-value ' + pv(z, z.inv) + ', ' + p.v.length + ' versement' + (p.v.length > 1 ? 's' : ''), {ind: 16});
+      });
+    });
+  });
+
+  d.h1('Immobilier'); d.row('Valeur nette (revente moins crédits)', eur(tm.net), {b: 1});
+  d.sub('Plus-value éventuelle ' + sg2(tm.pv) + ', mensualités de crédit ' + eur(tm.me) + ' par mois, coût mensuel total ' + eur(tm.mo) + (tm.lp > 0 ? ', loyers perçus ' + eur(tm.lp) + ' par mois' : ''));
+  S.im.forEach(b => {
+    const x = bien(b), L = (l, r, o) => d.row(l, r, {s: 9.5, ind: 8, ...o});
+    d.h2(b.nom + (x.loc ? '' : '  -  ' + eur(x.net)), S.set.col.im); d.sub(b.type + ', ' + (x.loc ? 'location' : 'propriété'));
+    const car = [num(b.su) > 0 && qf(num(b.su)) + ' m²', num(b.np) > 0 && num(b.np) + ' pièces', num(b.tr) > 0 && 'terrain ' + qf(num(b.tr)) + ' m²', num(b.an) > 0 && 'construit en ' + Math.round(num(b.an)), b.et, b.or && 'orientation ' + b.or, b.vu && 'vue ' + b.vu.toLowerCase(), b.dp && 'DPE ' + b.dp, b.gs && 'GES ' + b.gs].filter(Boolean).join(', ');
+    if (car) d.sub(car);
+    [b.ge && 'Situation : ' + b.ge, b.en && 'Environnement : ' + b.en, [...(b.co || []), b.cx].filter(Boolean).length && 'Commodités : ' + [...(b.co || []), b.cx].filter(Boolean).join(', '), (b.tv || num(b.tm) > 0) && 'Travaux à prévoir : ' + (b.tv || '') + (num(b.tm) > 0 ? ' (environ ' + eur(num(b.tm)) + ')' : '')].filter(Boolean).forEach(t => d.sub(t));
+    d.gap(3);
+    if (x.loc) { L('Loyer', eur(num(b.lo)) + ' par mois'); L('Charges', eur(num(b.lc)) + ' par mois'); L('Taxe d’ordures ménagères', eur(num(b.lt)) + ' par an'); L('Total mensuel', eur(x.mo), {b: 1}); }
+    else {
+      L('Prix d’achat', eur(x.ach) + (b.d ? ', le ' + dfr(b.d) : '')); if (x.fn > 0) L('Frais de notaire', eur(x.fn)); if (x.ap > 0) L('Apport personnel', eur(x.ap) + ' (' + Math.round(x.ap / (x.cost || 1) * 100) + ' % du coût)');
+      L('Valeur de revente estimée', eur(x.val)); L('Plus-value éventuelle', sg2(x.pv) + ' (' + pctf(x.cost ? x.pv / x.cost * 100 : 0) + ')');
+      x.c.list.forEach(({c: k, k: q}) => {
+        if (!q) return; L(k.type, q.diff && !q.ass ? 'remboursement différé' : eur(q.tot) + ' par mois', {b: 1});
+        d.sub('Emprunté ' + eur(num(k.m)) + ', ' + rate(num(k.t)) + ', ' + num(k.y) + ' ans, capital restant dû ' + eur(q.crd) + (q.reel ? ' (relevé du ' + dfr(q.rd) + ')' : '') + ', fin ' + fm(q.fin) + (q.diff ? ', remboursements à partir de ' + fm(q.deb) : '') + (num(k.as) > 0 ? ', assurance ' + eur(num(k.as)) + ' par mois' : ''), {ind: 16});
+        d.bar(q.pct / 100, S.set.col.im, 16);
+      });
+      if (x.c.list.length) L('Mensualité totale des crédits', eur(x.c.mens) + ' par mois', {b: 1});
+      if (num(b.cc) > 0) L('Charges de copropriété', eur(num(b.cc)) + ' par an'); L(num(b.cc) > 0 ? 'Autres charges' : 'Charges', eur(num(b.ch)) + ' par an'); L('Taxe foncière', eur(num(b.tf)) + ' par an');
+      if (x.lp > 0) { L('Loyer perçu', eur(x.lp) + ' par mois'); L('Rendement brut / net avant crédit', pc(x.rb) + ' / ' + pc(x.rn)); }
+      L('Coût mensuel total', eur(x.mo), {b: 1}); if (x.lp > 0) L('Bilan mensuel (loyer moins coût)', sg2(x.cf), {b: 1});
+    }
+    if (b.nt) d.sub('Notes : ' + b.nt.replace(/\s+/g, ' '));
+  });
+
+  const sn = [...S.snaps].sort((a, b) => a.date < b.date ? -1 : 1);
+  if (sn.length >= 2) {
+    const vs = sn.map(s => s.total);
+    d.h1('Évolution du patrimoine'); d.chart(sn.map(s => ({t: +new Date(s.date + 'T12:00'), v: s.total})), S.set.col.ov);
+    d.row(dfr(sn[0].date) + ' : ' + eur(sn[0].total), dfr(sn[sn.length - 1].date) + ' : ' + eur(sn[sn.length - 1].total), {s: 9}); d.row('Minimum ' + eur(Math.min(...vs)), 'Maximum ' + eur(Math.max(...vs)), {s: 9});
+  }
+  return d.build(nom);
+}
+
+async function saveFile(blob, name) { // iPhone/iPad : feuille de partage (Enregistrer dans Fichiers) ; sinon téléchargement. Renvoie false si annulé
+  const file = new File([blob], name, {type: blob.type});
+  if (navigator.canShare && window.matchMedia && matchMedia('(pointer:coarse)').matches && navigator.canShare({files: [file]})) {
+    try { await navigator.share({files: [file], title: name}); return true; } catch (e) { if (e.name === 'AbortError') return false; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  return true;
+}
+
+/* ===================== Rappel de sauvegarde ===================== */
+function rappel() { // bannière si le profil n’a jamais été exporté ou si le dernier export date de 30 jours ou plus
+  const q = prof();
+  if (!(S.ep.length || S.inv.length || S.im.length) || (q.snz && q.snz > today())) return '';
+  const j = q.exp ? Math.floor((Date.now() - new Date(q.exp + 'T12:00')) / 864e5) : null;
+  if (j !== null && j < 30) return '';
+  return `<div class="card"><b>Pensez à sauvegarder vos données</b><div class="sub" style="margin-top:4px">${j === null ? 'Ce profil n’a jamais été exporté.' : 'Dernière sauvegarde il y a ' + j + ' jours.'} Vos données ne sont enregistrées que dans ce navigateur : un export JSON permet de les retrouver.</div>
+    <div class="row" style="margin-top:10px"><button class="btn" style="flex:1" data-a="export">Exporter maintenant</button><button class="btn" style="flex:1" data-a="snooze">Plus tard</button></div></div>`;
 }
 
 /* ===================== Rendu principal ===================== */
@@ -400,7 +548,7 @@ function render() {
   $('#prof').textContent = prof().nom + ' ▾';
   $('#eye').innerHTML = ic(S.set.hide ? ICONS.eyeoff : ICONS.eye);
   $('#gear').innerHTML = ic(ICONS.gear);
-  $('main').innerHTML = {ov: vOv, ep: vEp, inv: vInv, im: vIm}[T]();
+  $('main').innerHTML = rappel() + {ov: vOv, ep: vEp, inv: vInv, im: vIm}[T]();
   $('nav').innerHTML = Object.keys(TN).map(t => `<button data-a="tab" data-t="${t}" style="${t === T ? 'color:' + S.set.col[t] : ''}">${ic(TI[t])}${TL[t]}</button>`).join('');
 }
 
@@ -520,7 +668,7 @@ function rg() {
   return `<label>Thème</label><div class="segc">${[['light', 'Clair'], ['dark', 'Sombre'], ['auto', 'Automatique']].map(([v, l]) => `<button class="${S.set.theme === v ? 'on' : ''}" data-a="theme" data-v="${v}">${l}</button>`).join('')}</div>
   <label>Couleur de chaque onglet</label><div class="grp">${Object.keys(TN).map(t => `<div>${TN[t]}<div class="sws">${sw(S.set.col[t], 'tcol', 'data-k="' + t + '"')}${cc(S.set.col[t], 'data-cc="t" data-k="' + t + '"')}</div></div>`).join('')}</div>
   <label>Couleur de chaque banque</label><div class="grp">${bk.length ? bk.map(([k, b]) => `<div>${esc(b.nom)} <span class="sub">${k === 'ep' ? 'épargne' : 'investissements'}</span><div class="sws">${sw(b.col, 'bcol', `data-k="${k}" data-b="${b.id}"`)}${cc(b.col, `data-cc="b" data-k="${k}" data-b="${b.id}"`)}</div></div>`).join('') : '<div class="sub">Aucune banque pour le moment.</div>'}</div>
-  <label>Données</label><div class="row" style="margin-top:6px"><button class="btn" style="flex:1" data-a="export">Exporter (JSON)</button><button class="btn" style="flex:1" data-a="import">Importer (JSON)</button></div><button class="btn full" data-a="pdf">Exporter en PDF</button>`;
+  <label>Données</label><div class="sub" style="margin-top:4px">Dernière sauvegarde de ce profil : ${prof().exp ? dfr(prof().exp) : 'jamais'}</div><div class="row" style="margin-top:6px"><button class="btn" style="flex:1" data-a="export">Exporter (JSON)</button><button class="btn" style="flex:1" data-a="import">Importer (JSON)</button></div><button class="btn full" data-a="pdf">Exporter en PDF</button>`;
 }
 
 /* ===================== Exemple fictif : le portefeuille d’Eleanor ===================== */
@@ -547,9 +695,9 @@ function demo() {
       {id: id(), nom: 'Yomoni', col: '#ffcc00', e: [env('PER', [prod('ETF', 'ETF Monde (PER)', '', 56, dca(100, 50, 56))])]}
     ],
     im: [
-      {id: id(), nom: 'Appartement Lyon', type: 'Appartement', mode: 'Propriété', pa: 210000, fn: 16000, ap: 56000, d: '2021-09-01', cr: [{id: id(), type: 'Prêt immobilier classique', m: 130000, t: 3.2, y: 20, d: '2021-09-01', df: 0, as: 38}, {id: id(), type: 'PTZ', m: 40000, t: 0, y: 20, d: '2021-09-01', dm: '2031-09-01', df: 120, as: 12, ad: '2021-09-01'}], ch: 1400, tf: 1150, rv: 245000, lp: 950},
-      {id: id(), nom: 'Garage', type: 'Garage', mode: 'Propriété', pa: 18000, fn: 1400, ap: 19400, d: '2023-03-01', cr: [], ch: 150, tf: 120, rv: 20500, lp: 90},
-      {id: id(), nom: 'Résidence principale (location)', type: 'Appartement', mode: 'Location', lo: 780, lc: 60, lt: 110}
+      {id: id(), nom: 'Appartement Lyon', type: 'Appartement', mode: 'Propriété', pa: 210000, fn: 16000, ap: 56000, d: '2021-09-01', cr: [{id: id(), type: 'Prêt immobilier classique', m: 130000, t: 3.2, y: 20, d: '2021-09-01', df: 0, as: 38}, {id: id(), type: 'PTZ', m: 40000, t: 0, y: 20, d: '2021-09-01', dm: '2031-09-01', df: 120, as: 12, ad: '2021-09-01'}], cc: 1100, ch: 300, tf: 1150, rv: 245000, lp: 950, su: 62, np: 3, an: 1998, et: 'Bon état', tv: 'Rafraîchir la salle de bain', tm: 6000, ge: 'Lyon 7e, quartier Gerland', en: 'Résidentiel et calme, proche du Rhône', co: ['Transports en commun', 'Écoles', 'Commerces', 'Parcs et espaces verts'], or: 'Sud-Ouest', vu: 'Sur cour', dp: 'D', gs: 'C', nt: 'Syndic : cabinet à contacter avant la prochaine assemblée générale. Parking en sous-sol à vérifier.'},
+      {id: id(), nom: 'Garage', type: 'Garage', mode: 'Propriété', pa: 18000, fn: 1400, ap: 19400, d: '2023-03-01', cr: [], ch: 150, tf: 120, rv: 20500, lp: 90, su: 14, an: 1985, et: 'Bon état', ge: 'Lyon 7e'},
+      {id: id(), nom: 'Résidence principale (location)', type: 'Appartement', mode: 'Location', lo: 780, lc: 60, lt: 110, su: 48, np: 2, dp: 'C', ge: 'Lyon 3e', co: ['Transports en commun', 'Commerces']}
     ]
   };
 }
@@ -581,30 +729,26 @@ const A = {
     save(); render();
   },
   delSnap(el) { if (confirm('Supprimer cet instantané ?')) { S.snaps = S.snaps.filter(s => s.id !== el.dataset.id); save(); render(); } },
-  export() {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], {type: 'application/json'}));
-    a.download = 'portefeuille-' + today() + '.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+  async export() {
+    const nm = 'portefeuille-' + today() + '.json';
+    if (await saveFile(new Blob([JSON.stringify(S, null, 1)], {type: 'application/json'}), nm)) { prof().exp = today(); saveP(); render(); refresh(); }
   },
   import() { $('#file').click(); },
+  snooze() { prof().snz = today(new Date(Date.now() + 3 * 864e5)); saveP(); render(); },
   profils() { openSheet('Profils', pf(), {rg: pf}); },
   goP(el) { switchP(el.dataset.id); closeSheet(); toast('Profil : ' + prof().nom); },
   editProf: el => profForm(el.dataset.id), addProf: () => profForm(),
   addEleanor() {
     const ex = P.liste.find(x => x.nom === 'Eleanor (exemple)');
-    if (ex) switchP(ex.id); else { const id = uid(); P.liste.push({id, nom: 'Eleanor (exemple)'}); switchP(id); fillDemo(); }
+    if (ex) switchP(ex.id); else { const id = uid(); P.liste.push({id, nom: 'Eleanor (exemple)', exp: today()}); switchP(id); fillDemo(); }
     render(); closeSheet(); toast('Profil : Eleanor (exemple)');
   },
-  pdf() { // construit un rapport complet (montants visibles) puis ouvre l’impression : choisir « Enregistrer au format PDF »
-    const h = S.set.hide, strip = x => x.replace(/<button[\s\S]*?<\/button>/g, '').replace(/<details /g, '<details open ');
-    S.set.hide = false;
-    const out = `<h1>${esc(prof().nom)}</h1><div class="sub">Rapport du ${new Date().toLocaleDateString('fr-FR')}</div>` +
-      [['Vue d’ensemble', vOv], ['Épargne', vEp], ['Investissements', vInv], ['Immobilier', vIm]].map(([n, f]) => `<h2>${n}</h2>${strip(f())}`).join('');
-    S.set.hide = h;
-    $('#print').innerHTML = out; closeSheet(1);
-    const ot = document.title; document.title = 'Portefeuille ' + today();
-    window.addEventListener('afterprint', () => { document.title = ot; $('#print').innerHTML = ''; }, {once: true});
-    setTimeout(() => window.print(), 200);
+  async pdf() { // génère le rapport PDF et l’enregistre (partage sur iPhone/iPad, téléchargement sur Mac)
+    closeSheet();
+    try {
+      const nm = prof().nom.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'portefeuille';
+      if (await saveFile(rapportPdf(), nm + '-' + today() + '.pdf')) toast('PDF prêt');
+    } catch (e) { toast('Export PDF impossible'); }
   },
   addBank: el => bankForm(el.dataset.k), editBank: el => bankForm(el.dataset.k, fb(el.dataset.k, el.dataset.b)),
   addM: el => mForm(el.dataset.b, el.dataset.c), editM: el => mForm(el.dataset.b, el.dataset.c, el.dataset.m),
