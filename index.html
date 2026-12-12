@@ -121,6 +121,8 @@ const VUES = ['—', 'Dégagée', 'Vis-à-vis', 'Sur rue', 'Sur cour', 'Sur jard
 const DPE = ['—', 'A', 'B', 'C', 'D', 'E', 'F', 'G'];
 const DPEC = {A:'#319834', B:'#33cc31', C:'#cbfc34', D:'#fbfe06', E:'#fccc2f', F:'#fc9935', G:'#fc0205'}; // couleurs officielles de l’étiquette énergie
 const GESC = {A:'#e6dcf5', B:'#d5bdf0', C:'#c39ee8', D:'#b07fdf', E:'#9a5fd2', F:'#8340c0', G:'#6a23a8'}; // étiquette climat (GES)
+const TYPO = ['—', 'Studio', 'T1', 'T1 bis', 'T2', 'T3', 'T4', 'T5', 'T6 et plus'];
+const RT = ['Séjour', 'Salon', 'Cuisine', 'Chambre', 'Salle de bains', 'Salle d’eau', 'WC', 'Bureau', 'Entrée', 'Couloir', 'Dressing', 'Cellier', 'Buanderie', 'Garage', 'Cave', 'Autre'];
 const IT = ['Maison','Appartement','Garage','Terrain','Local commercial','Autre'];
 const COL = ['#007aff','#34c759','#ff9500','#ff3b30','#af52de','#ff2d55','#5ac8fa','#ffcc00','#5856d6','#8e8e93','#30b0c7','#00c7be','#32ade6','#ff6482','#a2845e','#bf5af2','#ff6b35','#6ac4a0','#1d3557','#d4a373'];
 const BANQUES = [['Crédit Agricole','#34c759'],['BNP Paribas','#34c759'],['Société Générale','#ff3b30'],['LCL','#5856d6'],['Crédit Mutuel','#007aff'],['CIC','#ff3b30'],['Caisse d’Épargne','#ff3b30'],['Banque Populaire','#5ac8fa'],['La Banque Postale','#007aff'],['HSBC','#ff3b30'],['Crédit du Nord','#007aff'],['Boursorama','#ff2d55'],['Fortuneo','#34c759'],['Hello bank!','#5ac8fa'],['ING','#ff9500'],['Monabanq','#ff2d55'],['Revolut','#8e8e93'],['N26','#5ac8fa'],['Trade Republic','#8e8e93'],['Degiro','#5856d6'],['Interactive Brokers','#ff3b30'],['Bourse Direct','#007aff'],['Linxea','#af52de'],['Yomoni','#ffcc00']];
@@ -350,8 +352,22 @@ function kForm(bid, kid) {
 }
 const kv = (l, v) => `<div class="row" style="padding:3px 0"><span class="sub">${l}</span><span>${v}</span></div>`;
 const sg = n => `<span class="${n >= 0 ? 'pos' : 'neg'}">${n > 0 && !S.set.hide ? '+' : ''}${money(n)}</span>`;
+const roomsTotal = b => (b.pi || []).reduce((a, r) => a + num(r.su), 0);
+const surf = b => num(b.su) > 0 ? num(b.su) : roomsTotal(b); // surface utilisée pour les calculs au m² : saisie, sinon total des pièces
+function pieces(b) { // liste des pièces avec leur surface (dépliable) et bouton d’ajout
+  const r = b.pi || [], k = 'r-' + b.id;
+  return `<div style="margin-top:8px">${r.length ? `<details data-p="${k}"${OPEN.has(k) ? ' open' : ''}><summary>${r.length} pièce${r.length > 1 ? 's' : ''} listée${r.length > 1 ? 's' : ''}, total ${qf(roomsTotal(b))} m²</summary>${r.map(x => `<div class="lot row clk" data-a="editR" data-b="${b.id}" data-c="${x.id}"><span>${esc(x.nm || x.t)}</span><b>${qf(num(x.su))} m²</b></div>`).join('')}</details>` : ''}<button class="btn full" data-a="addR" data-b="${b.id}">Ajouter une pièce</button></div>`;
+}
+function rForm(bid, rid) {
+  const b = fb('im', bid); b.pi = b.pi || [];
+  const r = rid ? b.pi.find(x => x.id === rid) : {t: 'Chambre', nm: '', su: ''};
+  openSheet(rid ? 'Modifier la pièce' : 'Nouvelle pièce', F.s('t', 'Type de pièce', RT, r.t) + F.t('nm', 'Nom personnalisé (facultatif)', r.nm) + F.n('su', 'Surface (m²)', r.su, 'required'), {
+    ok: f => { const v = {t: f.get('t'), nm: f.get('nm').trim(), su: num(f.get('su'))}; rid ? Object.assign(r, v) : b.pi.push({id: uid(), ...v}); },
+    del: rid && (() => { b.pi = b.pi.filter(x => x !== r); })
+  });
+}
 function carac(b) { // caractéristiques du bien : étiquettes + lignes de détail (rien si rien n’est renseigné)
-  const tags = [num(b.su) > 0 && qf(num(b.su)) + ' m²', num(b.np) > 0 && qf(num(b.np)) + (num(b.np) > 1 ? ' pièces' : ' pièce'), num(b.tr) > 0 && 'terrain ' + qf(num(b.tr)) + ' m²', num(b.an) > 0 && 'construit en ' + Math.round(num(b.an)), b.et, b.or && 'orientation ' + b.or, b.vu && 'vue ' + b.vu.toLowerCase()].filter(Boolean).map(x => `<span class="tag">${esc(x)}</span>`);
+  const tags = [b.tp, surf(b) > 0 && qf(surf(b)) + ' m²', num(b.np) > 0 && qf(num(b.np)) + (num(b.np) > 1 ? ' pièces' : ' pièce'), num(b.tr) > 0 && 'terrain ' + qf(num(b.tr)) + ' m²', (b.ex || []).length > 0 && b.ex.join(' et ').toLowerCase() + (num(b.se) > 0 ? ' ' + qf(num(b.se)) + ' m²' : ''), num(b.an) > 0 && 'construit en ' + Math.round(num(b.an)), b.et, b.or && 'orientation ' + b.or, b.vu && 'vue ' + b.vu.toLowerCase()].filter(Boolean).map(x => `<span class="tag">${esc(x)}</span>`);
   if (DPEC[b.dp]) tags.push(`<span class="tag" style="background:${DPEC[b.dp]};color:#000;font-weight:700">DPE ${b.dp}</span>`);
   if (GESC[b.gs]) tags.push(`<span class="tag" style="background:${GESC[b.gs]};color:${'ABC'.includes(b.gs) ? '#000' : '#fff'};font-weight:700">GES ${b.gs}</span>`);
   const co = [...(b.co || []), ...(b.cx ? [b.cx] : [])].join(', '), prop = b.mode !== 'Location';
@@ -372,12 +388,12 @@ function imCard(b) {
   const x = bien(b);
   let d;
   if (x.loc) d = kv('Loyer', money(num(b.lo)) + ' par mois') + kv('Charges', money(num(b.lc)) + ' par mois') + kv('Taxe d’ordures ménagères', money(num(b.lt)) + ' par an') + kv('<b>Total mensuel</b>', '<b>' + money(x.mo) + '</b>') + kv('Total annuel', money(x.mo * 12));
-  else d = kv('Prix d’achat', money(x.ach) + (b.d ? ', le ' + dfr(b.d) : '')) + (num(b.su) > 0 ? kv('Prix d’achat au m²', money(x.ach / num(b.su))) : '') + kv('Valeur de revente estimée', money(x.val) + (num(b.su) > 0 ? ' (' + money(x.val / num(b.su)) + ' par m²)' : '')) + (x.fn > 0 ? kv('Frais de notaire', money(x.fn)) + kv('Coût d’acquisition total', money(x.cost)) : '') + (x.ap > 0 ? kv('Apport personnel', money(x.ap) + (x.cost ? ' (' + (x.ap / x.cost * 100).toFixed(0) + ' % du coût)' : '')) + kv('Reste à financer', money(Math.max(0, x.cost - x.ap))) : '') + kv('Plus-value éventuelle', sg(x.pv) + ' (' + pctf(x.cost ? x.pv / x.cost * 100 : 0) + ')') +
+  else d = kv('Prix d’achat', money(x.ach) + (b.d ? ', le ' + dfr(b.d) : '')) + (surf(b) > 0 ? kv('Prix d’achat au m²', money(x.ach / surf(b))) : '') + kv('Valeur de revente estimée', money(x.val) + (surf(b) > 0 ? ' (' + money(x.val / surf(b)) + ' par m²)' : '')) + (x.fn > 0 ? kv('Frais de notaire', money(x.fn)) + kv('Coût d’acquisition total', money(x.cost)) : '') + (x.ap > 0 ? kv('Apport personnel', money(x.ap) + (x.cost ? ' (' + (x.ap / x.cost * 100).toFixed(0) + ' % du coût)' : '')) + kv('Reste à financer', money(Math.max(0, x.cost - x.ap))) : '') + kv('Plus-value éventuelle', sg(x.pv) + ' (' + pctf(x.cost ? x.pv / x.cost * 100 : 0) + ')') +
     x.c.list.map(o => credRow(b, o.c, o.k)).join('') + (x.c.list.length ? kv('<b>Mensualité totale des crédits</b>', '<b>' + money(x.c.mens) + ' par mois</b>') + (x.c.list.length > 1 ? kv('Capital restant dû total', money(x.c.crd)) : '') : '') + `<button class="btn full" data-a="addK" data-b="${b.id}">Ajouter un crédit</button>` +
     kv('Taxe foncière', money(num(b.tf)) + ' par an') + (num(b.cc) > 0 ? kv('Charges de copropriété', money(num(b.cc)) + ' par an') : '') + kv(num(b.cc) > 0 ? 'Autres charges' : 'Charges', money(num(b.ch)) + ' par an') +
     (x.lp > 0 ? kv('Loyer perçu', money(x.lp) + ' par mois') + kv('Rendement brut', f2.format(x.rb) + ' %') + kv('Rendement net (avant crédit)', f2.format(x.rn) + ' %') : '') +
     kv('<b>Coût mensuel total</b>', '<b>' + money(x.mo) + '</b>') + (x.lp > 0 ? kv('<b>Bilan mensuel (loyer moins coût)</b>', '<b>' + sg(x.cf) + '</b>') : '');
-  return `<div class="card"><div class="hd"><div><b>${esc(b.nom)}</b><div class="sub"><span class="tag">${esc(b.type)}</span> <span class="tag">${esc(b.mode)}</span></div></div>${x.loc ? '' : `<div class="r"><div class="sub">Valeur nette</div><b>${money(x.net)}</b></div>`}<button class="ib" data-a="editI" data-b="${b.id}" aria-label="Modifier le bien">${ic(ICONS.dots)}</button></div>${carac(b)}<div style="margin-top:10px">${d}</div></div>`;
+  return `<div class="card"><div class="hd"><div><b>${esc(b.nom)}</b><div class="sub"><span class="tag">${esc(b.type)}</span> <span class="tag">${esc(b.mode)}</span></div></div>${x.loc ? '' : `<div class="r"><div class="sub">Valeur nette</div><b>${money(x.net)}</b></div>`}<button class="ib" data-a="editI" data-b="${b.id}" aria-label="Modifier le bien">${ic(ICONS.dots)}</button></div>${carac(b)}${pieces(b)}<div style="margin-top:10px">${d}</div></div>`;
 }
 function vIm() {
   const t = totIm();
@@ -385,7 +401,8 @@ function vIm() {
     (S.im.length ? '' : '<div class="empty">Aucun bien pour le moment.</div>') + S.im.map(imCard).join('') + '<button class="btn full" data-a="addI">Ajouter un bien</button>';
 }
 const caracForm = b => '<label style="margin-top:20px;color:var(--tx)"><b>Caractéristiques du bien</b></label>' +
-  F.n('su', 'Surface (m²)', b.su) + F.n('tr', 'Superficie du terrain (m²), si existant', b.tr) + F.n('np', 'Nombre de pièces', b.np) + F.n('an', 'Année de construction', b.an) +
+  F.s('tp', 'Type de logement (T1, T2…)', TYPO, b.tp || '—') + F.n('su', 'Surface (m²), vide pour utiliser le total des pièces', b.su) + F.n('tr', 'Superficie du terrain (m²), si existant', b.tr) +
+  '<label>Espaces extérieurs</label><div class="chk">' + ['Balcon', 'Terrasse'].map(c => `<label><input type="checkbox" name="ex" value="${c}"${(b.ex || []).includes(c) ? ' checked' : ''}>${c}</label>`).join('') + '</div>' + F.n('se', 'Surface du balcon ou de la terrasse (m²)', b.se) + F.n('np', 'Nombre de pièces', b.np) + F.n('an', 'Année de construction', b.an) +
   F.s('et', 'État du logement', ETATS, b.et || '—') + F.t('tv', 'Travaux à prévoir', b.tv) + F.n('tm', 'Budget travaux estimé (€)', b.tm) +
   F.t('ge', 'Situation géographique (adresse, quartier, ville)', b.ge) + F.t('en', 'Environnement (calme, résidentiel, bord de rivière…)', b.en) +
   '<label>Commodités accessibles</label><div class="chk">' + COMMO.map(c => `<label><input type="checkbox" name="co" value="${esc(c)}"${(b.co || []).includes(c) ? ' checked' : ''}>${esc(c)}</label>`).join('') + '</div>' + F.t('cx', 'Autres commodités', b.cx) +
@@ -396,8 +413,8 @@ function iForm(b) {
   openSheet(n ? 'Nouveau bien' : 'Modifier le bien', F.t('nom', 'Nom (ex. Appartement Lyon)', b.nom, 'required') + F.s('type', 'Type de bien', IT, b.type) + F.s('mode', 'Statut', ['Propriété', 'Location'], b.mode) +
     '<div data-g="P">' + F.n('pa', 'Prix d’achat (€)', b.pa) + F.d('d', 'Date d’achat', b.d) + F.n('fn', 'Frais de notaire (€)', b.fn) + F.n('ap', 'Apport personnel (€)', b.ap) + F.n('cc', 'Charges de copropriété (€ par an)', b.cc) + F.n('ch', 'Autres charges (assurance, entretien…) (€ par an)', b.ch) + F.n('tf', 'Taxe foncière (€ par an)', b.tf) + F.n('lp', 'Loyer perçu si le bien est loué (€ par mois)', b.lp) + F.n('rv', 'Valeur de revente estimée (€)', b.rv) + '<div class="sub" style="margin-top:12px">Les crédits (prêt principal, PTZ, etc.) s’ajoutent ensuite depuis la fiche du bien.</div></div>' +
     '<div data-g="L">' + F.n('lo', 'Loyer (€ par mois)', b.lo) + F.n('lc', 'Charges (€ par mois)', b.lc) + F.n('lt', 'Taxe d’ordures ménagères (€ par an)', b.lt) + '</div>' + caracForm(b), {
-    ok: f => { const v = {nom: f.get('nom').trim(), type: f.get('type'), mode: f.get('mode'), d: f.get('d')}; ['pa', 'fn', 'ap', 'ch', 'tf', 'lp', 'rv', 'lo', 'lc', 'lt', 'cc', 'su', 'tr', 'np', 'an', 'tm'].forEach(k => { v[k] = f.get(k).trim() === '' ? '' : num(f.get(k)); });
-      ['ge', 'en', 'cx', 'tv', 'et', 'or', 'vu', 'dp', 'gs', 'nt'].forEach(k => { const x = f.get(k).trim(); v[k] = x === '—' ? '' : x; }); v.co = f.getAll('co'); n ? S.im.push({id: uid(), ...v, cr: []}) : Object.assign(b, v); },
+    ok: f => { const v = {nom: f.get('nom').trim(), type: f.get('type'), mode: f.get('mode'), d: f.get('d')}; ['pa', 'fn', 'ap', 'ch', 'tf', 'lp', 'rv', 'lo', 'lc', 'lt', 'cc', 'su', 'tr', 'np', 'an', 'tm', 'se'].forEach(k => { v[k] = f.get(k).trim() === '' ? '' : num(f.get(k)); });
+      ['ge', 'en', 'cx', 'tv', 'et', 'or', 'vu', 'dp', 'gs', 'nt', 'tp'].forEach(k => { const x = f.get(k).trim(); v[k] = x === '—' ? '' : x; }); v.co = f.getAll('co'); v.ex = f.getAll('ex'); n ? S.im.push({id: uid(), ...v, cr: []}) : Object.assign(b, v); },
     del: n ? 0 : () => { S.im = S.im.filter(x => x !== b); },
     init: f => { const u = () => { const l = f.elements.mode.value === 'Location'; f.querySelector('[data-g=P]').hidden = l; f.querySelector('[data-g=L]').hidden = !l; }; f.elements.mode.addEventListener('change', u); u(); }
   });
@@ -489,8 +506,9 @@ function rapportPdf() { // rapport complet du profil actif (les montants sont to
   S.im.forEach(b => {
     const x = bien(b), L = (l, r, o) => d.row(l, r, {s: 9.5, ind: 8, ...o});
     d.h2(b.nom + (x.loc ? '' : '  -  ' + eur(x.net)), S.set.col.im); d.sub(b.type + ', ' + (x.loc ? 'location' : 'propriété'));
-    const car = [num(b.su) > 0 && qf(num(b.su)) + ' m²', num(b.np) > 0 && num(b.np) + ' pièces', num(b.tr) > 0 && 'terrain ' + qf(num(b.tr)) + ' m²', num(b.an) > 0 && 'construit en ' + Math.round(num(b.an)), b.et, b.or && 'orientation ' + b.or, b.vu && 'vue ' + b.vu.toLowerCase(), b.dp && 'DPE ' + b.dp, b.gs && 'GES ' + b.gs].filter(Boolean).join(', ');
+    const car = [b.tp, surf(b) > 0 && qf(surf(b)) + ' m²', (b.ex || []).length > 0 && b.ex.join(' et ').toLowerCase() + (num(b.se) > 0 ? ' ' + qf(num(b.se)) + ' m²' : ''), num(b.np) > 0 && num(b.np) + ' pièces', num(b.tr) > 0 && 'terrain ' + qf(num(b.tr)) + ' m²', num(b.an) > 0 && 'construit en ' + Math.round(num(b.an)), b.et, b.or && 'orientation ' + b.or, b.vu && 'vue ' + b.vu.toLowerCase(), b.dp && 'DPE ' + b.dp, b.gs && 'GES ' + b.gs].filter(Boolean).join(', ');
     if (car) d.sub(car);
+    if ((b.pi || []).length) d.sub('Pièces : ' + b.pi.map(r => (r.nm || r.t) + ' ' + qf(num(r.su)) + ' m²').join(', ') + ' (total ' + qf(roomsTotal(b)) + ' m²)');
     [b.ge && 'Situation : ' + b.ge, b.en && 'Environnement : ' + b.en, [...(b.co || []), b.cx].filter(Boolean).length && 'Commodités : ' + [...(b.co || []), b.cx].filter(Boolean).join(', '), (b.tv || num(b.tm) > 0) && 'Travaux à prévoir : ' + (b.tv || '') + (num(b.tm) > 0 ? ' (environ ' + eur(num(b.tm)) + ')' : '')].filter(Boolean).forEach(t => d.sub(t));
     d.gap(3);
     if (x.loc) { L('Loyer', eur(num(b.lo)) + ' par mois'); L('Charges', eur(num(b.lc)) + ' par mois'); L('Taxe d’ordures ménagères', eur(num(b.lt)) + ' par an'); L('Total mensuel', eur(x.mo), {b: 1}); }
@@ -695,9 +713,9 @@ function demo() {
       {id: id(), nom: 'Yomoni', col: '#ffcc00', e: [env('PER', [prod('ETF', 'ETF Monde (PER)', '', 56, dca(100, 50, 56))])]}
     ],
     im: [
-      {id: id(), nom: 'Appartement Lyon', type: 'Appartement', mode: 'Propriété', pa: 210000, fn: 16000, ap: 56000, d: '2021-09-01', cr: [{id: id(), type: 'Prêt immobilier classique', m: 130000, t: 3.2, y: 20, d: '2021-09-01', df: 0, as: 38}, {id: id(), type: 'PTZ', m: 40000, t: 0, y: 20, d: '2021-09-01', dm: '2031-09-01', df: 120, as: 12, ad: '2021-09-01'}], cc: 1100, ch: 300, tf: 1150, rv: 245000, lp: 950, su: 62, np: 3, an: 1998, et: 'Bon état', tv: 'Rafraîchir la salle de bain', tm: 6000, ge: 'Lyon 7e, quartier Gerland', en: 'Résidentiel et calme, proche du Rhône', co: ['Transports en commun', 'Écoles', 'Commerces', 'Parcs et espaces verts'], or: 'Sud-Ouest', vu: 'Sur cour', dp: 'D', gs: 'C', nt: 'Syndic : cabinet à contacter avant la prochaine assemblée générale. Parking en sous-sol à vérifier.'},
+      {id: id(), nom: 'Appartement Lyon', type: 'Appartement', mode: 'Propriété', pa: 210000, fn: 16000, ap: 56000, d: '2021-09-01', cr: [{id: id(), type: 'Prêt immobilier classique', m: 130000, t: 3.2, y: 20, d: '2021-09-01', df: 0, as: 38}, {id: id(), type: 'PTZ', m: 40000, t: 0, y: 20, d: '2021-09-01', dm: '2031-09-01', df: 120, as: 12, ad: '2021-09-01'}], cc: 1100, ch: 300, tf: 1150, rv: 245000, lp: 950, su: 62, np: 3, an: 1998, et: 'Bon état', tv: 'Rafraîchir la salle de bain', tm: 6000, ge: 'Lyon 7e, quartier Gerland', en: 'Résidentiel et calme, proche du Rhône', co: ['Transports en commun', 'Écoles', 'Commerces', 'Parcs et espaces verts'], or: 'Sud-Ouest', vu: 'Sur cour', tp: 'T3', ex: ['Balcon'], se: 6, pi: [['Séjour', 24], ['Cuisine', 9], ['Chambre', 12], ['Chambre', 11], ['Salle de bains', 4], ['WC', 1], ['Couloir', 1]].map(([t, su]) => ({id: id(), t, nm: '', su})), dp: 'D', gs: 'C', nt: 'Syndic : cabinet à contacter avant la prochaine assemblée générale. Parking en sous-sol à vérifier.'},
       {id: id(), nom: 'Garage', type: 'Garage', mode: 'Propriété', pa: 18000, fn: 1400, ap: 19400, d: '2023-03-01', cr: [], ch: 150, tf: 120, rv: 20500, lp: 90, su: 14, an: 1985, et: 'Bon état', ge: 'Lyon 7e'},
-      {id: id(), nom: 'Résidence principale (location)', type: 'Appartement', mode: 'Location', lo: 780, lc: 60, lt: 110, su: 48, np: 2, dp: 'C', ge: 'Lyon 3e', co: ['Transports en commun', 'Commerces']}
+      {id: id(), nom: 'Résidence principale (location)', type: 'Appartement', mode: 'Location', lo: 780, lc: 60, lt: 110, su: 48, np: 2, tp: 'T2', ex: ['Terrasse'], se: 9, dp: 'C', ge: 'Lyon 3e', co: ['Transports en commun', 'Commerces']}
     ]
   };
 }
@@ -757,6 +775,7 @@ const A = {
   addP: el => pForm(el.dataset.b, el.dataset.e), editP: el => pForm(el.dataset.b, el.dataset.e, el.dataset.c),
   addL: el => lForm(el.dataset.b, el.dataset.e, el.dataset.c), editL: el => lForm(el.dataset.b, el.dataset.e, el.dataset.c, el.dataset.l),
   addK: el => kForm(el.dataset.b), editK: el => kForm(el.dataset.b, el.dataset.c),
+  addR: el => rForm(el.dataset.b), editR: el => rForm(el.dataset.b, el.dataset.c),
   addI: () => iForm(), editI: el => iForm(fb('im', el.dataset.b))
 };
 document.addEventListener('click', e => {
