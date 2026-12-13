@@ -311,7 +311,7 @@ function vEp() {
     (S.ep.length ? '' : '<div class="empty">Aucune banque pour le moment.</div>') +
     (S.ep.length > 1 ? foldRow('ep') : '') + S.ep.map(b => { const x = bEp(b); return `<div class="card"><div class="hd"><button class="ib" style="margin:0" data-a="foldB" data-k="ep" data-b="${b.id}" aria-label="Replier ou déplier">${ic(b.rep ? ICONS.chevr : ICONS.chevd)}</button><i class="dot" style="background:${b.col}"></i><div class="clk" data-a="foldB" data-k="ep" data-b="${b.id}"><b>${esc(b.nom)}</b><div class="sub">Intérêts estimés : ${money(x.i)} par an</div></div><b>${money(x.s)}</b><button class="ib" data-a="editBank" data-k="ep" data-b="${b.id}" aria-label="Modifier la banque">${ic(ICONS.dots)}</button></div>
       ${b.rep ? '' : `<div style="margin-top:10px">${b.c.filter(c => !off(c)).map(c => cRow(b, c)).join('')}</div><button class="btn full" data-a="addC" data-b="${b.id}">Ajouter un livret ou un compte</button>`}</div>`; }).join('') +
-    '<button class="btn full" data-a="addBank" data-k="ep">Ajouter une banque</button>';
+    '<button class="btn full" data-a="addBank" data-k="ep">Ajouter une banque</button>' + '<button class="btn full" data-a="pdf" data-s="ep">Exporter l’épargne en PDF</button>';
 }
 
 /* ===================== Investissements ===================== */
@@ -333,7 +333,7 @@ function vInv() {
       (b.rep ? '' : b.e.map(e => { const y = agg(e.p.filter(p => !off(p))); return `<div class="env"><div class="hd"><button class="ib" style="margin:0" data-a="foldE" data-b="${b.id}" data-e="${e.id}" aria-label="Replier ou déplier">${ic(e.rep ? ICONS.chevr : ICONS.chevd)}</button><div class="clk" data-a="foldE" data-b="${b.id}" data-e="${e.id}"><b>${esc(e.nom || e.type)}</b><div class="sub">${money(y.cur)}, investi ${money(y.inv)}, frais ${money(y.fr)}</div><div class="sub">${plTxt(y)}</div></div><button class="ib" data-a="editE" data-b="${b.id}" data-e="${e.id}" aria-label="Modifier l’enveloppe">${ic(ICONS.dots)}</button></div>
         ${e.rep ? '' : `<div style="margin-top:8px">${e.p.filter(p => !off(p)).map(p => pRow(b, e, p)).join('')}</div><button class="btn full" style="margin-bottom:8px" data-a="addP" data-b="${b.id}" data-e="${e.id}">Ajouter un produit</button>`}</div>`; }).join('') +
       `<button class="btn full" data-a="addE" data-b="${b.id}">Ajouter une enveloppe</button>`) + '</div>'; }).join('') +
-    '<button class="btn full" data-a="addBank" data-k="inv">Ajouter une banque ou un courtier</button>';
+    '<button class="btn full" data-a="addBank" data-k="inv">Ajouter une banque ou un courtier</button>' + '<button class="btn full" data-a="pdf" data-s="inv">Exporter les investissements en PDF</button>';
 }
 
 /* ===================== Immobilier ===================== */
@@ -404,7 +404,7 @@ function imCard(b) {
 function vIm() {
   const t = totIm(), act = S.im.filter(b => !off(b));
   return `<div class="card"><div class="sub">Valeur nette immobilière (revente moins crédit restant)</div><div class="big">${money(t.net)}</div><div class="sub">Plus-value éventuelle : ${sg(t.pv)}</div><div class="sub">Mensualités de crédit : ${money(t.me)} par mois</div><div class="sub">Coût mensuel total : ${money(t.mo)}</div>${t.lp > 0 ? `<div class="sub">Loyers perçus : ${money(t.lp)} par mois</div><div class="sub">Bilan mensuel (loyers moins coût total) : ${sg(t.lp - t.mo)}</div>` : ''}</div>` +
-    (act.length ? '' : '<div class="empty">Aucun bien pour le moment.</div>') + (act.length > 1 ? '<div class="row" style="margin:4px 0"><button class="btn" data-a="foldAll" data-v="1">Tout replier</button><button class="btn" data-a="foldAll" data-v="0">Tout déplier</button></div>' : '') + act.map(imCard).join('') + '<button class="btn full" data-a="addI">Ajouter un bien</button>';
+    (act.length ? '' : '<div class="empty">Aucun bien pour le moment.</div>') + (act.length > 1 ? '<div class="row" style="margin:4px 0"><button class="btn" data-a="foldAll" data-v="1">Tout replier</button><button class="btn" data-a="foldAll" data-v="0">Tout déplier</button></div>' : '') + act.map(imCard).join('') + '<button class="btn full" data-a="addI">Ajouter un bien</button>' + '<button class="btn full" data-a="pdf" data-s="im">Exporter l’immobilier en PDF</button>';
 }
 const finForm = b => '<label style="margin-top:20px;color:var(--tx)"><b>Fin de détention</b></label>' + F.d('ds', 'Date de vente (ou de fin de location), le bien est archivé à cette date', b.ds) + F.n('mv', 'Prix de vente (€), si vendu', b.mv) + F.s('rp', 'Résidence principale (plus-value exonérée) ?', ['Non', 'Oui'], b.rp ? 'Oui' : 'Non') + F.n('imp', 'Impôt réel sur la plus-value (€), si connu : remplace l’estimation', b.imp);
 const caracForm = b => '<label style="margin-top:20px;color:var(--tx)"><b>Caractéristiques du bien</b></label>' +
@@ -479,13 +479,17 @@ function newPdf() { // mini-rédacteur de PDF : titres, lignes, barres et courbe
   };
 }
 
-function rapportPdf() { // rapport complet du profil actif (les montants sont toujours affichés en clair)
+function rapportPdf(sec) { // rapport du profil actif, complet ou limité aux parties demandées (les montants sont toujours affichés en clair)
   const d = newPdf(), eur = n => nf.format(n || 0), pc = n => f2.format(n) + ' %', sg2 = n => (n > 0 ? '+' : '') + eur(n), pv = (x, b) => sg2(x.pl) + ' (' + pctf(b ? x.pl / b * 100 : 0) + ')';
   const e = totEp(), ti = totInv(), tm = totIm(), tot = e.s + ti.cur + tm.net, nom = prof().nom;
-  d.h1(nom); d.sub('Rapport du ' + new Date().toLocaleDateString('fr-FR'));
+  const on = k => !sec || sec.includes(k), NOMS = {syn: 'Synthèse', ep: 'Épargne', inv: 'Investissements', im: 'Immobilier', ar: 'Archives', evo: 'Évolution'}, lab = sec ? sec.map(k => NOMS[k]).join(', ') : '';
+  d.h1(nom + (lab ? '  -  ' + lab : '')); d.sub('Rapport du ' + new Date().toLocaleDateString('fr-FR'));
+  if (on('syn')) {
   d.h2('Synthèse', S.set.col.ov); d.row('Patrimoine total', eur(tot), {b: 1, s: 13});
   [['Épargne', e.s, S.set.col.ep], ['Investissements', ti.cur, S.set.col.inv], ['Immobilier (valeur nette)', tm.net, S.set.col.im]].forEach(([n, v, col]) => { d.row(n, eur(v) + (tot > 0 ? '   ' + pc(v / tot * 100) : ''), {col}); d.bar(tot > 0 ? v / tot : 0, col); });
+  }
 
+  if (on('ep')) {
   d.h1('Épargne'); d.row('Total épargne', eur(e.s), {b: 1}); d.sub('Intérêts annuels estimés : ' + eur(e.i));
   S.ep.forEach(b => {
     const x = bEp(b); d.h2(b.nom + '  -  ' + eur(x.s), b.col); d.sub('Intérêts estimés : ' + eur(x.i) + ' par an');
@@ -495,7 +499,9 @@ function rapportPdf() { // rapport complet du profil actif (les montants sont to
       if (pf > 0) { const p = s / pf * 100; d.bar(Math.min(1, p / 100), hsl2hex(Math.min(100, p) * 1.2, .75, .45), 8); d.sub(Math.round(p) + ' % du plafond (' + eur(pf) + '), ' + (s > pf ? 'plafond dépassé' : eur(pf - s) + ' disponibles'), {ind: 8}); }
     });
   });
+  }
 
+  if (on('inv')) {
   d.h1('Investissements'); d.row('Valeur actuelle', eur(ti.cur), {b: 1}); d.sub('Investi ' + eur(ti.inv) + ', frais ' + eur(ti.fr) + ', plus-value ' + pv(ti, ti.inv));
   S.inv.forEach(b => {
     const x = bInv(b); d.h2(b.nom + '  -  ' + eur(x.cur), b.col); d.sub('Plus-value ' + pv(x, x.inv));
@@ -507,7 +513,9 @@ function rapportPdf() { // rapport complet du profil actif (les montants sont to
       });
     });
   });
+  }
 
+  if (on('im')) {
   d.h1('Immobilier'); d.row('Valeur nette (revente moins crédits)', eur(tm.net), {b: 1});
   d.sub('Plus-value éventuelle ' + sg2(tm.pv) + ', mensualités de crédit ' + eur(tm.me) + ' par mois, coût mensuel total ' + eur(tm.mo) + (tm.lp > 0 ? ', loyers perçus ' + eur(tm.lp) + ' par mois' : ''));
   S.im.filter(b => !off(b)).forEach(b => {
@@ -534,9 +542,10 @@ function rapportPdf() { // rapport complet du profil actif (les montants sont to
     }
     if (b.nt) d.sub('Notes : ' + b.nt.replace(/\s+/g, ' '));
   });
+  }
 
   const ar = archives();
-  if (ar.n) {
+  if (on('ar') && ar.n) {
     d.h1('Archives (clôturés ou vendus)'); d.sub('Éléments non comptés dans le patrimoine. Plus-values réalisées (avant impôt) : ' + sg2(ar.gain) + (ar.imp > 0 ? '. Impôt estimé sur les ventes immobilières : ' + eur(ar.imp) + ' (estimation indicative, à confirmer avec le notaire)' : ''));
     const vers = it => it.tr ? ', versé sur ' + it.tr.l + ' le ' + dfr(it.tr.d) : '';
     ar.cpt.forEach(({b, c}) => { d.row((c.nom || c.type) + ' (' + b.nom + ')', eur(num(c.solde)), {ind: 8}); d.sub('Compte clôturé le ' + dfr(c.dc) + vers(c), {ind: 8}); });
@@ -547,7 +556,7 @@ function rapportPdf() { // rapport complet du profil actif (les montants sont to
     });
   }
   const sn = [...S.snaps].sort((a, b) => a.date < b.date ? -1 : 1);
-  if (sn.length >= 2) {
+  if (on('evo') && sn.length >= 2) {
     const vs = sn.map(s => s.total);
     d.h1('Évolution du patrimoine'); d.chart(sn.map(s => ({t: +new Date(s.date + 'T12:00'), v: s.total})), S.set.col.ov);
     d.row(dfr(sn[0].date) + ' : ' + eur(sn[0].total), dfr(sn[sn.length - 1].date) + ' : ' + eur(sn[sn.length - 1].total), {s: 9}); d.row('Minimum ' + eur(Math.min(...vs)), 'Maximum ' + eur(Math.max(...vs)), {s: 9});
@@ -555,6 +564,13 @@ function rapportPdf() { // rapport complet du profil actif (les montants sont to
   return d.build(nom);
 }
 
+async function exportPdf(sec) { // génère le PDF (rapport complet ou certaines parties) et l’enregistre
+  closeSheet();
+  try {
+    const nm = prof().nom.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'portefeuille';
+    if (await saveFile(rapportPdf(sec), nm + (sec ? '-' + sec.join('-') : '') + '-' + today() + '.pdf')) toast('PDF prêt');
+  } catch (e) { toast('Export PDF impossible'); }
+}
 async function saveFile(blob, name) { // iPhone/iPad : feuille de partage (Enregistrer dans Fichiers) ; sinon téléchargement. Renvoie false si annulé
   const file = new File([blob], name, {type: blob.type});
   if (navigator.canShare && window.matchMedia && matchMedia('(pointer:coarse)').matches && navigator.canShare({files: [file]})) {
@@ -761,7 +777,7 @@ function rg() {
   return `<label>Thème</label><div class="segc">${[['light', 'Clair'], ['dark', 'Sombre'], ['auto', 'Automatique']].map(([v, l]) => `<button class="${S.set.theme === v ? 'on' : ''}" data-a="theme" data-v="${v}">${l}</button>`).join('')}</div>
   <label>Couleur de chaque onglet</label><div class="grp">${Object.keys(TN).map(t => `<div>${TN[t]}<div class="sws">${sw(S.set.col[t], 'tcol', 'data-k="' + t + '"')}${cc(S.set.col[t], 'data-cc="t" data-k="' + t + '"')}</div></div>`).join('')}</div>
   <label>Couleur de chaque banque</label><div class="grp">${bk.length ? bk.map(([k, b]) => `<div>${esc(b.nom)} <span class="sub">${k === 'ep' ? 'épargne' : 'investissements'}</span><div class="sws">${sw(b.col, 'bcol', `data-k="${k}" data-b="${b.id}"`)}${cc(b.col, `data-cc="b" data-k="${k}" data-b="${b.id}"`)}</div></div>`).join('') : '<div class="sub">Aucune banque pour le moment.</div>'}</div>
-  <label>Données</label><div class="sub" style="margin-top:4px">Dernière sauvegarde de ce profil : ${prof().exp ? dfr(prof().exp) : 'jamais'}</div><div class="row" style="margin-top:6px"><button class="btn" style="flex:1" data-a="export">Exporter (JSON)</button><button class="btn" style="flex:1" data-a="import">Importer (JSON)</button></div><button class="btn full" data-a="pdf">Exporter en PDF</button>`;
+  <label>Données</label><div class="sub" style="margin-top:4px">Dernière sauvegarde de ce profil : ${prof().exp ? dfr(prof().exp) : 'jamais'}</div><div class="row" style="margin-top:6px"><button class="btn" style="flex:1" data-a="export">Exporter (JSON)</button><button class="btn" style="flex:1" data-a="import">Importer (JSON)</button></div><button class="btn full" data-a="pdfMenu">Exporter en PDF</button>`;
 }
 
 /* ===================== Exemple fictif : le portefeuille d’Eleanor ===================== */
@@ -837,12 +853,13 @@ const A = {
     if (ex) switchP(ex.id); else { const id = uid(); P.liste.push({id, nom: 'Eleanor (exemple)', exp: today()}); switchP(id); fillDemo(); }
     render(); closeSheet(); toast('Profil : Eleanor (exemple)');
   },
-  async pdf() { // génère le rapport PDF et l’enregistre (partage sur iPhone/iPad, téléchargement sur Mac)
-    closeSheet();
-    try {
-      const nm = prof().nom.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'portefeuille';
-      if (await saveFile(rapportPdf(), nm + '-' + today() + '.pdf')) toast('PDF prêt');
-    } catch (e) { toast('Export PDF impossible'); }
+  pdf(el) { exportPdf(el && el.dataset.s ? el.dataset.s.split(',') : null); }, // data-s : parties à exporter (toutes si absent)
+  pdfMenu() { // choix des parties à inclure dans le PDF
+    const opts = [['syn', 'Synthèse du patrimoine'], ['ep', 'Épargne'], ['inv', 'Investissements'], ['im', 'Immobilier'], ['ar', 'Archives (clôturés ou vendus)'], ['evo', 'Évolution du patrimoine']];
+    openSheet('Exporter en PDF', '<div class="sub" style="margin-top:6px">Cochez les parties à inclure dans le PDF.</div><div class="chk">' + opts.map(([k, l]) => `<label><input type="checkbox" name="s" value="${k}" checked>${l}</label>`).join('') + '</div>', {
+      ok: f => { const sec = f.getAll('s'); exportPdf(sec.length === opts.length ? null : sec); },
+      init: f => { const v = () => f.elements.s[0].setCustomValidity(f.querySelector('[name=s]:checked') ? '' : 'Choisissez au moins une partie'); f.addEventListener('change', v); v(); }
+    });
   },
   addBank: el => bankForm(el.dataset.k), editBank: el => bankForm(el.dataset.k, fb(el.dataset.k, el.dataset.b)),
   addM: el => mForm(el.dataset.b, el.dataset.c), editM: el => mForm(el.dataset.b, el.dataset.c, el.dataset.m),
