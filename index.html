@@ -406,7 +406,7 @@ function vIm() {
   return `<div class="card"><div class="sub">Valeur nette immobilière (revente moins crédit restant)</div><div class="big">${money(t.net)}</div><div class="sub">Plus-value éventuelle : ${sg(t.pv)}</div><div class="sub">Mensualités de crédit : ${money(t.me)} par mois</div><div class="sub">Coût mensuel total : ${money(t.mo)}</div>${t.lp > 0 ? `<div class="sub">Loyers perçus : ${money(t.lp)} par mois</div><div class="sub">Bilan mensuel (loyers moins coût total) : ${sg(t.lp - t.mo)}</div>` : ''}</div>` +
     (act.length ? '' : '<div class="empty">Aucun bien pour le moment.</div>') + (act.length > 1 ? '<div class="row" style="margin:4px 0"><button class="btn" data-a="foldAll" data-v="1">Tout replier</button><button class="btn" data-a="foldAll" data-v="0">Tout déplier</button></div>' : '') + act.map(imCard).join('') + '<button class="btn full" data-a="addI">Ajouter un bien</button>' + '<button class="btn full" data-a="pdf" data-s="im">Exporter l’immobilier en PDF</button>';
 }
-const finForm = b => '<label style="margin-top:20px;color:var(--tx)"><b>Fin de détention</b></label>' + F.d('ds', 'Date de vente (ou de fin de location), le bien est archivé à cette date', b.ds) + F.n('mv', 'Prix de vente (€), si vendu', b.mv) + F.s('rp', 'Résidence principale (plus-value exonérée) ?', ['Non', 'Oui'], b.rp ? 'Oui' : 'Non') + F.n('imp', 'Impôt réel sur la plus-value (€), si connu : remplace l’estimation', b.imp);
+const finForm = b => '<label style="margin-top:20px;color:var(--tx)"><b>Fin de détention</b></label>' + F.d('ds', 'Date de vente (ou de fin de location), le bien est archivé à cette date', b.ds) + F.n('mv', 'Prix de vente (€), si vendu', b.mv) + F.n('fv', 'Honoraires d’agence et autres frais de vente (€), à la charge du vendeur', b.fv) + F.s('rp', 'Résidence principale (plus-value exonérée) ?', ['Non', 'Oui'], b.rp ? 'Oui' : 'Non') + F.n('imp', 'Impôt réel sur la plus-value (€), si connu : remplace l’estimation', b.imp);
 const caracForm = b => '<label style="margin-top:20px;color:var(--tx)"><b>Caractéristiques du bien</b></label>' +
   F.s('tp', 'Type de logement (T1, T2…)', TYPO, b.tp || '—') + F.n('su', 'Surface (m²), vide pour utiliser le total des pièces', b.su) + F.n('tr', 'Superficie du terrain (m²), si existant', b.tr) +
   '<label>Espaces extérieurs</label><div class="chk">' + ['Balcon', 'Terrasse'].map(c => `<label><input type="checkbox" name="ex" value="${c}"${(b.ex || []).includes(c) ? ' checked' : ''}>${c}</label>`).join('') + '</div>' + F.n('se', 'Surface du balcon ou de la terrasse (m²)', b.se) + F.n('np', 'Nombre de pièces', b.np) + F.n('an', 'Année de construction', b.an) +
@@ -420,7 +420,7 @@ function iForm(b) {
   openSheet(n ? 'Nouveau bien' : 'Modifier le bien', F.t('nom', 'Nom (ex. Appartement Lyon)', b.nom, 'required') + F.s('type', 'Type de bien', IT, b.type) + F.s('mode', 'Statut', ['Propriété', 'Location'], b.mode) +
     '<div data-g="P">' + F.n('pa', 'Prix d’achat (€)', b.pa) + F.d('d', 'Date d’achat', b.d) + F.n('fn', 'Frais de notaire (€)', b.fn) + F.n('ap', 'Apport personnel (€)', b.ap) + F.n('cc', 'Charges de copropriété (€ par an)', b.cc) + F.n('ch', 'Autres charges (assurance, entretien…) (€ par an)', b.ch) + F.n('tf', 'Taxe foncière (€ par an)', b.tf) + F.n('lp', 'Loyer perçu si le bien est loué (€ par mois)', b.lp) + F.n('rv', 'Valeur de revente estimée (€)', b.rv) + '<div class="sub" style="margin-top:12px">Les crédits (prêt principal, PTZ, etc.) s’ajoutent ensuite depuis la fiche du bien.</div></div>' +
     '<div data-g="L">' + F.n('lo', 'Loyer (€ par mois)', b.lo) + F.n('lc', 'Charges (€ par mois)', b.lc) + F.n('lt', 'Taxe d’ordures ménagères (€ par an)', b.lt) + '</div>' + caracForm(b) + finForm(b), {
-    ok: f => { const v = {nom: f.get('nom').trim(), type: f.get('type'), mode: f.get('mode'), d: f.get('d')}; ['pa', 'fn', 'ap', 'ch', 'tf', 'lp', 'rv', 'lo', 'lc', 'lt', 'cc', 'su', 'tr', 'np', 'an', 'tm', 'se', 'mv', 'imp'].forEach(k => { v[k] = f.get(k).trim() === '' ? '' : num(f.get(k)); });
+    ok: f => { const v = {nom: f.get('nom').trim(), type: f.get('type'), mode: f.get('mode'), d: f.get('d')}; ['pa', 'fn', 'ap', 'ch', 'tf', 'lp', 'rv', 'lo', 'lc', 'lt', 'cc', 'su', 'tr', 'np', 'an', 'tm', 'se', 'mv', 'fv', 'imp'].forEach(k => { v[k] = f.get(k).trim() === '' ? '' : num(f.get(k)); });
       ['ge', 'en', 'cx', 'tv', 'et', 'or', 'vu', 'dp', 'gs', 'nt', 'tp'].forEach(k => { const x = f.get(k).trim(); v[k] = x === '—' ? '' : x; }); v.co = f.getAll('co'); v.ex = f.getAll('ex'); v.ds = f.get('ds'); v.rp = f.get('rp') === 'Oui'; const was = !n && off(b); n ? S.im.push({id: uid(), ...v, cr: []}) : Object.assign(b, v); if (!n && !was && off(b) && b.mode !== 'Location') { const x = venteBien(b); if (x.net > 0) AFTER = () => tForm(b, x.net, b.ds, 'Produit net de la vente de ' + b.nom + ' (crédits soldés et impôt estimé déduits)'); } },
     del: n ? 0 : () => { S.im = S.im.filter(x => x !== b); },
     init: f => { const u = () => { const l = f.elements.mode.value === 'Location'; f.querySelector('[data-g=P]').hidden = l; f.querySelector('[data-g=L]').hidden = !l; }; f.elements.mode.addEventListener('change', u); u(); }
@@ -552,7 +552,7 @@ function rapportPdf(sec) { // rapport du profil actif, complet ou limité aux pa
     ar.prod.forEach(({b, e, p, x}) => { d.row(p.nom + ' (' + b.nom + ', ' + (e.nom || e.type) + ')', eur(x.sale), {ind: 8}); d.sub(p.type + ', vendu le ' + dfr(p.ds) + ', investi ' + eur(x.inv) + ', frais ' + eur(x.fr) + ', plus-value réalisée ' + pv({pl: x.gain}, x.inv) + vers(p), {ind: 8}); });
     ar.biens.forEach(({b, x}) => {
       d.row(b.nom, x ? eur(x.sale) : 'location terminée', {ind: 8});
-      d.sub(b.type + (x ? ', vendu le ' : ', fin le ') + dfr(b.ds) + (x ? ', coût d’acquisition ' + eur(x.cost) + ', plus-value réalisée ' + sg2(x.gain) + ' (' + pctf(x.pct) + '), crédits soldés ' + eur(x.crd) + ', ' + (x.tx.exo ? 'plus-value exonérée (' + (x.tx.why || 'résidence principale') + ')' : (x.tx.reel ? 'impôt réel ' : 'impôt estimé ') + eur(x.impot)) + ', produit net ' + eur(x.net) + vers(b) : ''), {ind: 8});
+      d.sub(b.type + (x ? ', vendu le ' : ', fin le ') + dfr(b.ds) + (x ? ', coût d’acquisition ' + eur(x.cost) + (x.fv > 0 ? ', frais de vente ' + eur(x.fv) : '') + ', plus-value réalisée ' + sg2(x.gain) + ' (' + pctf(x.pct) + '), crédits soldés ' + eur(x.crd) + ', ' + (x.tx.exo ? 'plus-value exonérée (' + (x.tx.why || 'résidence principale') + ')' : (x.tx.reel ? 'impôt réel ' : 'impôt estimé ') + eur(x.impot)) + ', produit net ' + eur(x.net) + vers(b) : ''), {ind: 8});
     });
   }
   const sn = [...S.snaps].sort((a, b) => a.date < b.date ? -1 : 1);
@@ -588,10 +588,10 @@ const surtaxe = p => { // surtaxe sur les plus-values immobilières nettes impos
   const T = [[60000, .02, 1 / 20, 60000], [100000, .02], [110000, .03, .1, 110000], [150000, .03], [160000, .04, .15, 160000], [200000, .04], [210000, .05, .2, 210000], [250000, .05], [260000, .06, .25, 260000], [Infinity, .06]];
   const [, r, k, m] = T.find(x => p <= x[0]); return p * r - (k ? (m - p) * k : 0);
 };
-function impotPV(b, sale) { // estimation indicative de l’impôt sur la plus-value d’un bien vendu (hors résidence principale) : frais d’acquisition réels ou forfait de 7,5 % (le plus élevé), forfait travaux de 15 % après 5 ans de détention ; frais de vente non pris en compte
+function impotPV(b, sale) { // estimation indicative de l’impôt sur la plus-value d’un bien vendu (hors résidence principale) : frais d’acquisition réels ou forfait de 7,5 % (le plus élevé), forfait travaux de 15 % après 5 ans de détention ; honoraires d’agence à la charge du vendeur déduits du prix de cession
   const ach = num(b.pa), d = b.d || '', ds = b.ds || '';
   const y = d && ds ? Math.max(0, +ds.slice(0, 4) - +d.slice(0, 4) - (ds.slice(5) < d.slice(5) ? 1 : 0)) : 0; // années complètes de détention
-  const fa = Math.max(num(b.fn), ach * .075), tr = y > 5 ? ach * .15 : 0, pv = sale - ach - fa - tr;
+  const fa = Math.max(num(b.fn), ach * .075), tr = y > 5 ? ach * .15 : 0, pv = sale - num(b.fv) - ach - fa - tr;
   const abIR = y <= 5 ? 0 : y >= 22 ? 100 : 6 * (y - 5), abPS = y <= 5 ? 0 : y >= 30 ? 100 : y <= 21 ? 1.65 * (y - 5) : y === 22 ? 28 : 28 + 9 * (y - 22);
   if (sale <= 15000) return {pv, y, abIR, abPS, ir: 0, ps: 0, sur: 0, total: 0, exo: 1, why: 'prix de vente de 15 000 € ou moins'};
   if (pv <= 0) return {pv, y, abIR, abPS, ir: 0, ps: 0, sur: 0, total: 0};
@@ -599,10 +599,10 @@ function impotPV(b, sale) { // estimation indicative de l’impôt sur la plus-v
   return {pv, y, abIR, abPS, ir, ps, sur, total: ir + ps + sur};
 }
 const venteBien = b => {
-  const cost = num(b.pa) + num(b.fn), sale = num(b.mv) > 0 ? num(b.mv) : (num(b.rv) || num(b.pa)), gain = sale - cost;
+  const cost = num(b.pa) + num(b.fn), sale = num(b.mv) > 0 ? num(b.mv) : (num(b.rv) || num(b.pa)), fv = num(b.fv), gain = sale - fv - cost; // plus-value réalisée avant impôt, après frais de vente
   const crd = (b.cr || []).reduce((a, c) => { const k = b.ds ? cred1(c, b.ds) : null; return a + (k ? k.crd : 0); }, 0); // capital restant dû soldé à la date de vente
   const tx = b.rp ? {exo: 1, total: 0} : num(b.imp) > 0 ? {reel: 1, total: num(b.imp)} : impotPV(b, sale);
-  return {cost, sale, gain, pct: cost ? gain / cost * 100 : 0, crd, tx, impot: tx.total, net: Math.max(0, sale - crd - tx.total)};
+  return {cost, sale, fv, gain, pct: cost ? gain / cost * 100 : 0, crd, tx, impot: tx.total, net: Math.max(0, sale - fv - crd - tx.total)};
 };
 function archives() {
   const cpt = [], prod = [], biens = [];
@@ -614,6 +614,7 @@ function archives() {
 }
 const trfLine = (it, k, ids, amount) => it.tr ? `<div class="sub">Versé sur ${esc(it.tr.l)} le ${dfr(it.tr.d)} (${money(it.tr.m)})</div>` : amount > 0 ? `<button class="btn full" style="margin-top:6px" data-a="trf" data-k="${k}" ${ids}>Verser ${money(amount)} sur un compte d’épargne</button>` : '';
 const bienVente = (b, x) => `<div class="sub">Coût d’acquisition ${money(x.cost)} (prix et frais de notaire)${b.d ? ', acheté le ' + dfr(b.d) : ''}${num(b.mv) > 0 ? '' : ', vendu à la valeur estimée'}</div>` +
+  (x.fv > 0 ? `<div class="sub">Honoraires d’agence et frais de vente : ${money(x.fv)}</div>` : '') +
   (x.crd > 0 ? `<div class="sub">Crédits soldés à la vente : ${money(x.crd)}</div>` : '') +
   `<div class="sub">${x.tx.exo ? 'Plus-value exonérée (' + (x.tx.why || 'résidence principale') + ')' : x.tx.reel ? 'Impôt réel sur la plus-value : ' + money(x.impot) : x.impot > 0 ? 'Impôt estimé sur la plus-value : ' + money(x.impot) + ' (IR ' + money(x.tx.ir) + ', prélèvements sociaux ' + money(x.tx.ps) + (x.tx.sur > 0 ? ', surtaxe ' + money(x.tx.sur) : '') + ', ' + x.tx.y + ' an' + (x.tx.y > 1 ? 's' : '') + ' de détention)' : 'Aucun impôt estimé sur la plus-value'}</div>` +
   `<div class="sub">Produit net de la vente : <b>${money(x.net)}</b></div>` + trfLine(b, 'i', `data-b="${b.id}"`, x.net);
@@ -807,7 +808,7 @@ function demo() {
       {id: id(), nom: 'Appartement Lyon', type: 'Appartement', mode: 'Propriété', pa: 210000, fn: 16000, ap: 56000, d: '2021-09-01', cr: [{id: id(), type: 'Prêt immobilier classique', m: 130000, t: 3.2, y: 20, d: '2021-09-01', df: 0, mp: 772, mi: true, as: 38}, {id: id(), type: 'PTZ', m: 40000, t: 0, y: 20, d: '2021-09-01', dm: '2031-09-01', df: 120, as: 12, ad: '2021-09-01'}], cc: 1100, ch: 300, tf: 1150, rv: 245000, lp: 950, su: 62, np: 3, an: 1998, et: 'Bon état', tv: 'Rafraîchir la salle de bain', tm: 6000, ge: 'Lyon 7e, quartier Gerland', en: 'Résidentiel et calme, proche du Rhône', co: ['Transports en commun', 'Écoles', 'Commerces', 'Parcs et espaces verts'], or: 'Sud-Ouest', vu: 'Sur cour', tp: 'T3', ex: ['Balcon'], se: 6, pi: [['Séjour', 24], ['Cuisine', 9], ['Chambre', 12], ['Chambre', 11], ['Salle de bains', 4], ['WC', 1], ['Couloir', 1]].map(([t, su]) => ({id: id(), t, nm: '', su})), dp: 'D', gs: 'C', nt: 'Syndic : cabinet à contacter avant la prochaine assemblée générale. Parking en sous-sol à vérifier.'},
       {id: id(), nom: 'Garage', type: 'Garage', mode: 'Propriété', pa: 18000, fn: 1400, ap: 19400, d: '2023-03-01', cr: [], ch: 150, tf: 120, rv: 20500, lp: 90, su: 14, an: 1985, et: 'Bon état', ge: 'Lyon 7e'},
       {id: id(), nom: 'Résidence principale (location)', type: 'Appartement', mode: 'Location', lo: 780, lc: 60, lt: 110, su: 48, np: 2, tp: 'T2', ex: ['Terrasse'], se: 9, dp: 'C', ge: 'Lyon 3e', co: ['Transports en commun', 'Commerces']},
-      {id: id(), nom: 'Studio Lille (vendu)', type: 'Appartement', mode: 'Propriété', pa: 95000, fn: 7500, ap: 22500, d: '2018-03-01', cr: [{id: id(), type: 'Prêt immobilier classique', m: 80000, t: 1.5, y: 20, d: '2018-03-01', df: 0}], ch: 600, tf: 700, rv: 118000, ds: '2024-06-28', mv: 118000, su: 24, tp: 'Studio', ge: 'Lille'}
+      {id: id(), nom: 'Studio Lille (vendu)', type: 'Appartement', mode: 'Propriété', pa: 95000, fn: 7500, ap: 22500, d: '2018-03-01', cr: [{id: id(), type: 'Prêt immobilier classique', m: 80000, t: 1.5, y: 20, d: '2018-03-01', df: 0}], ch: 600, tf: 700, rv: 118000, ds: '2024-06-28', mv: 118000, fv: 4500, su: 24, tp: 'Studio', ge: 'Lille'}
     ]
   };
 }
