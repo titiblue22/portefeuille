@@ -213,7 +213,71 @@ const agg = ps => ps.reduce((a, p) => { const x = pr(p); return {inv: a.inv + x.
 const mDiff = (a, b) => (+b.slice(0, 4) - +a.slice(0, 4)) * 12 + +b.slice(5, 7) - +a.slice(5, 7); // nombre de mois entre deux dates AAAA-MM-JJ
 const addM = (iso, k) => { const x = new Date(+iso.slice(0, 4), +iso.slice(5, 7) - 1 + k, 1); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-01`; };
 const calcPay = (P, taux, nr) => nr > 0 ? (taux ? P * (taux / 1200) / (1 - Math.pow(1 + taux / 1200, -nr)) : P / nr) : 0; // mensualité théorique, hors assurance
+/* ===================== Tableau d’amortissement : lecture et calcul ===================== */
+// lignes stockées : [date, n° d’échéance, intérêts, assurance, accessoires, capital amorti, échéance, capital restant dû]
+const TAP = ['iaxker', 'iaker', 'iker', 'ekiar', 'ekair', 'ekir', 'kiaer', 'kier', 'ikaer', 'akier']; // ordres de colonnes courants (i intérêts, a assurance, x accessoires, k capital amorti, e échéance, r capital restant dû, z colonne ignorée)
+function taRow(v, map) { // associe les montants d’une ligne aux colonnes ; complète la colonne manquante (capital ou échéance)
+  const o = {i: 0, a: 0, x: 0, k: 0, e: 0, r: 0};
+  [...map].forEach((l, j) => { if (l in o && v[j] !== undefined) o[l] = v[j]; });
+  if (!map.includes('k') && map.includes('e')) o.k = o.e - o.i - o.a - o.x;
+  if (!map.includes('e')) o.e = o.k + o.i + o.a + o.x;
+  return o;
+}
+function taScore(rows, map) { // part des échéances cohérentes : échéance = capital + intérêts + assurance, et capital restant dû = précédent − capital amorti
+  let ok = 0, tot = 0, prev = null;
+  rows.forEach(r => {
+    const o = taRow(r.v, map);
+    if (!(r.n > 0 || o.k > 0)) { if (o.r > 0) prev = o.r; return; }
+    tot += 1.5; // le capital restant dû compte plus que la somme des colonnes (l’assurance peut manquer dans le tableau)
+    if (Math.abs(o.e - (o.i + o.a + o.x + o.k)) < .07 || Math.abs(o.e - (o.i + o.x + o.k)) < .07) ok += .5;
+    if (prev === null || Math.abs(prev - o.k - o.r) < .07) ok++;
+    prev = o.r;
+  });
+  return tot ? ok / tot : 0;
+}
+function parseTA(text, cols) { // lit un tableau d’amortissement collé (PDF, Excel, CSV) : une ligne = une date + des montants
+  const fr = /\d,\d{2}(?!\d)/.test(text);
+  const NUM = fr ? /-?\d+(?:[ \u00a0\u202f]\d{3})*,\d{2}(?!\d)/g : /-?\d{1,3}(?:,\d{3})+\.\d{2}(?!\d)|-?\d+\.\d{2}(?!\d)/g;
+  const toN = s => parseFloat(fr ? s.replace(/[ \u00a0\u202f]/g, '').replace(',', '.') : s.replace(/,/g, ''));
+  const DT = /(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})|(\d{4})-(\d{2})-(\d{2})/, rows = [];
+  let head = '';
+  text.split(/\r?\n/).forEach(line => {
+    const m = DT.exec(line);
+    if (!m) { if (!rows.length) head += ' ' + line; return; }
+    const d = m[4] ? `${m[4]}-${m[5]}-${m[6]}` : `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    const nm = /(\d{1,3})[\s;,|]*$/.exec(line.slice(0, m.index)), v = (line.slice(m.index + m[0].length).match(NUM) || []).map(toN);
+    if (v.length >= 3) rows.push({d, n: nm ? +nm[1] : 0, v});
+  });
+  if (rows.length < 2) return {err: 'Aucune ligne reconnue : chaque ligne doit contenir une date et des montants (exemple : 26/01/2018 18,19 5,40 …).'};
+  let map = (cols || '').toLowerCase().replace(/[^iaxkerz]/g, '');
+  if (!map) { // ordre des colonnes : d’après l’en-tête, sinon d’après les ordres courants, en gardant le plus cohérent
+    const H = head.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/DATE\s+ECHEANCE/g, ' ');
+    const K = [['i', /INTERET/], ['a', /ASSURANCE/], ['x', /ACCESSOIRE|FRAIS/], ['k', /CAPITAL\s+AMORTI|AMORTISSEMENT|PRINCIPAL/], ['e', /ECHEANCE|MENSUALITE/], ['r', /RESTANT/], ['z', /CAPITALISE|SOMMES/]];
+    const hm = K.map(([l, re]) => [l, H.search(re)]).filter(x => x[1] >= 0).sort((p, q) => p[1] - q[1]).map(x => x[0]).join('');
+    const best = [hm, ...TAP].filter(x => x.includes('r') && (x.includes('k') || x.includes('e'))).map(x => [x, taScore(rows, x)]).sort((p, q) => q[1] - p[1])[0];
+    map = best ? best[0] : '';
+  }
+  if (!map.includes('r') || taScore(rows, map) < .6) return {err: 'Colonnes non reconnues : indiquez leur ordre dans les options avancées (exemple : iaxker).'};
+  const out = rows.map(r => { const o = taRow(r.v, map); return [r.d, r.n, o.i, o.a, o.x, o.k, o.e, o.r]; }).sort((p, q) => p[0] < q[0] ? -1 : p[0] > q[0] ? 1 : 0);
+  const isE = r => r[1] > 0 || r[5] > 0, E = out.filter(isE);
+  if (E.length < 2) return {err: 'Il faut au moins 2 échéances de remboursement.'};
+  let inc = 0, exc = 0, prev = 0; const ratios = [];
+  E.forEach(r => { if (r[3] > 0) Math.abs(r[6] - (r[2] + r[3] + r[4] + r[5])) < .07 ? inc++ : exc++; });
+  out.forEach(r => { if (isE(r) && prev > 0 && r[2] > 0) ratios.push(r[2] / prev * 1200); if (r[7] > 0 || isE(r)) prev = r[7]; });
+  ratios.sort((p, q) => p - q);
+  return {rows: out, tai: inc >= exc, taux: ratios.length ? Math.round(ratios[ratios.length >> 1] * 100) / 100 : 0, total: Math.round(E.reduce((a, r) => a + r[5], 0) * 100) / 100, nE: E.length, start: out[0][0], first: E[0][0], last: E[E.length - 1][0], years: Math.round(E.length / 12 * 100) / 100, map};
+}
+function credTa(c, at) { // crédit calculé d’après son tableau d’amortissement (à la date du jour, ou à la date at)
+  const tn = at || today(), ta = c.ta, isE = r => r[1] > 0 || r[5] > 0, E = ta.filter(isE);
+  if (!E.length) return null;
+  const sum = (rs, j) => rs.reduce((s, r) => s + r[j], 0), D = s => new Date(s + 'T12:00'), P = sum(E, 5), done = E.filter(r => r[0] <= tn), fut = E.filter(r => r[0] > tn);
+  let crd = 0, rd = '';
+  ta.forEach(r => { if (r[0] <= tn && (r[7] > 0 || isE(r))) { crd = r[7]; rd = r[0]; } });
+  const cur = E.find(r => r[0].slice(0, 7) === tn.slice(0, 7)), a = cur ? cur[3] : 0, tot = cur ? (c.tai === false ? cur[6] + a : cur[6]) : 0;
+  return {mens: tot - a, ass: a, tot, crd, m: done.length, n: E.length, diff: !done.length && E[0][0] > tn, reel: true, ta: true, rd, pct: P ? Math.min(100, sum(done, 5) / P * 100) : 0, deb: D(E[0][0]), ad: D(E[0][0]), fin: D(E[E.length - 1][0]), restI: sum(fut, 2), restA: sum(fut, 3), cout: sum(ta, 2) + sum(ta, 3) + sum(ta, 4), P};
+}
 function cred1(c, at) { // un crédit : mensualité, assurance (chacune avec sa date de début), capital restant dû, avancement (le différé ne génère pas d’intérêts ici)
+  if (c.ta && c.ta.length) return credTa(c, at); // un tableau d’amortissement importé remplace le calcul
   const P = num(c.m), n = Math.round(num(c.y) * 12), dfm = c.dm && c.d ? mDiff(c.d, c.dm) : num(c.df), df = Math.max(0, Math.min(n, Math.round(dfm))), nr = n - df, r = num(c.t) / 1200;
   if (!(P > 0 && n > 0)) return null;
   const d = c.d ? new Date(c.d + 'T12:00') : new Date(), t = at ? new Date(at + 'T12:00') : new Date(), mois = x => (t.getFullYear() - x.getFullYear()) * 12 + t.getMonth() - x.getMonth();
@@ -338,10 +402,18 @@ function vInv() {
 
 /* ===================== Immobilier ===================== */
 const restePret = b => { const r = num(b.pa) + num(b.fn) - num(b.ap) - (b.cr || []).reduce((a, c) => a + num(c.m), 0); return r > 0 && num(b.pa) > 0 ? Math.round(r) : ''; }; // montant restant à emprunter, proposé pour un nouveau crédit
+const taForm = c => '<label style="margin-top:20px;color:var(--tx)"><b>Tableau d’amortissement</b></label>' + (c.ta ? `<div class="sub" style="margin-top:6px">Tableau importé : ${c.ta.filter(r => r[1] > 0 || r[5] > 0).length} échéances, du ${dfr(c.ta[0][0])} au ${dfr(c.ta[c.ta.length - 1][0])}. Il remplace le calcul : montant, taux, durée, mensualité, assurance et capital restant dû sont lus dans le tableau.</div>` + F.s('tadel', 'Tableau importé', ['Conserver', 'Supprimer le tableau'], 'Conserver') : '') +
+  '<label>Importer ou remplacer : coller le tableau (copié depuis le PDF, Excel ou Numbers)<textarea name="ta" rows="4" placeholder="1  26/01/2018  18,19  5,40  0,00  416,62  440,21  17 042,53"></textarea></label><label>… ou choisir un fichier CSV ou texte<input type="file" class="tafile" accept=".csv,.txt,text/csv,text/plain"></label><div class="sub takest" style="margin-top:6px"></div>' +
+  '<details><summary>Options avancées</summary>' + F.t('cols', 'Ordre des colonnes (vide = détection automatique)', '', 'placeholder="iaxker"') + '<div class="sub">Lettres : i intérêts, a assurance, x accessoires, k capital amorti, e échéance, r capital restant dû, z colonne ignorée. Exemple : iaxker</div></details>' +
+  '<label style="margin-top:20px;color:var(--tx)"><b>Sans tableau : paramètres du crédit</b></label>';
 function kForm(bid, kid) {
   const b = fb('im', bid), c = kid ? b.cr.find(x => x.id === kid) : {type: 'Prêt immobilier classique', m: restePret(b), t: '', y: '', d: b.d || today(), df: ''};
-  openSheet(kid ? 'Modifier le crédit' : 'Nouveau crédit', F.s('type', 'Type de crédit', CT, c.type) + F.n('m', 'Montant emprunté (€)', c.m, 'required') + F.n('t', 'Taux annuel (%), 0 pour un PTZ', c.t) + F.n('y', 'Durée totale (années)', c.y, 'required') + F.d('d', 'Date de début', c.d) + F.d('dm', 'Date du premier remboursement (vide si dès le début)', c.dm || (num(c.df) > 0 && c.d ? addM(c.d, num(c.df)) : '')) + F.n('mp', 'Mensualité réelle (€ par mois), vide pour la calculer', c.mp) + F.s('mi', 'La mensualité saisie est', ['hors assurance', 'assurance comprise'], c.mi ? 'assurance comprise' : 'hors assurance') + '<div class="sub kest" style="margin-top:6px"></div>' + F.n('as', 'Assurance emprunteur (€ par mois), facultatif', c.as) + F.d('ad', 'Date de début de l’assurance (vide si dès le début)', c.ad) + F.n('rk', 'Capital restant dû réel (€) selon votre banque, facultatif', c.rk) + F.d('rd', 'Date de ce relevé', c.rd), {
-    ok: f => { const v = {type: f.get('type'), m: num(f.get('m')), t: num(f.get('t')), y: num(f.get('y')), d: f.get('d'), dm: f.get('dm'), df: f.get('dm') && f.get('d') ? Math.max(0, mDiff(f.get('d'), f.get('dm'))) : 0, ad: f.get('ad'), mp: f.get('mp').trim() === '' ? '' : num(f.get('mp')), mi: f.get('mi') === 'assurance comprise', as: num(f.get('as')), rk: f.get('rk').trim() === '' ? '' : num(f.get('rk')), rd: f.get('rd') || (num(f.get('rk')) > 0 ? today() : '')}; kid ? Object.assign(c, v) : b.cr.push({id: uid(), ...v}); },
+  openSheet(kid ? 'Modifier le crédit' : 'Nouveau crédit', F.s('type', 'Type de crédit', CT, c.type) + taForm(c) + F.n('m', 'Montant emprunté (€)', c.m) + F.n('t', 'Taux annuel (%), 0 pour un PTZ', c.t) + F.n('y', 'Durée totale (années)', c.y) + F.d('d', 'Date de début', c.d) + F.d('dm', 'Date du premier remboursement (vide si dès le début)', c.dm || (num(c.df) > 0 && c.d ? addM(c.d, num(c.df)) : '')) + F.n('mp', 'Mensualité réelle (€ par mois), vide pour la calculer', c.mp) + F.s('mi', 'La mensualité saisie est', ['hors assurance', 'assurance comprise'], c.mi ? 'assurance comprise' : 'hors assurance') + '<div class="sub kest" style="margin-top:6px"></div>' + F.n('as', 'Assurance emprunteur (€ par mois), facultatif', c.as) + F.d('ad', 'Date de début de l’assurance (vide si dès le début)', c.ad) + F.n('rk', 'Capital restant dû réel (€) selon votre banque, facultatif', c.rk) + F.d('rd', 'Date de ce relevé', c.rd), {
+    ok: f => { const v = {type: f.get('type'), m: num(f.get('m')), t: num(f.get('t')), y: num(f.get('y')), d: f.get('d'), dm: f.get('dm'), df: f.get('dm') && f.get('d') ? Math.max(0, mDiff(f.get('d'), f.get('dm'))) : 0, ad: f.get('ad'), mp: f.get('mp').trim() === '' ? '' : num(f.get('mp')), mi: f.get('mi') === 'assurance comprise', as: num(f.get('as')), rk: f.get('rk').trim() === '' ? '' : num(f.get('rk')), rd: f.get('rd') || (num(f.get('rk')) > 0 ? today() : '')};
+      const txt = f.get('ta').trim(), res = txt ? parseTA(txt, f.get('cols')) : null;
+      if (res && !res.err) Object.assign(v, {ta: res.rows, tai: res.tai, m: res.total, t: res.taux, y: res.years, d: res.start, df: 0, dm: '', mp: '', rk: '', rd: '', ad: ''}); // le tableau fixe montant, taux, durée et dates
+      const it = kid ? Object.assign(c, v) : (b.cr.push({id: uid(), ...v}), b.cr[b.cr.length - 1]);
+      if (!(res && !res.err) && f.get('tadel') === 'Supprimer le tableau') delete it.ta; },
     del: kid && (() => { b.cr = b.cr.filter(x => x !== c); }),
     init: f => { // le taux se pré-remplit selon le type tant qu’il n’a pas été modifié à la main
       const t = f.elements.t; if (kid) t.dataset.m = 1;
@@ -353,6 +425,15 @@ function kForm(bid, kid) {
         f.querySelector('.kest').textContent = mp > 0 ? (inc ? 'Soit ' + nf.format(Math.max(0, mp - as)) + ' hors assurance' : 'Soit ' + nf.format(mp + as) + ' avec l’assurance') + ai : calc > 0 ? 'Mensualité calculée : ' + nf.format(calc) + ' hors assurance' + (as > 0 ? ', soit ' + nf.format(calc + as) + ' avec l’assurance' : '') : '';
       };
       f.addEventListener('input', est); f.addEventListener('change', est); est();
+      const ta = f.elements.ta, info = f.querySelector('.takest'), file = f.querySelector('.tafile'), had = !!c.ta;
+      const chk = () => { // contrôle du tableau collé ; sans tableau, montant et durée restent obligatoires
+        const txt = ta.value.trim(), res = txt ? parseTA(txt, f.elements.cols.value) : null, need = !txt && !had;
+        ta.setCustomValidity(res && res.err ? res.err : '');
+        info.textContent = res ? (res.err || `Reconnu : ${res.nE} échéances du ${dfr(res.first)} au ${dfr(res.last)}, capital total ${nf.format(res.total)}, taux estimé ${rate(res.taux)}.`) : '';
+        f.elements.m.setCustomValidity(need && !(num(f.elements.m.value) > 0) ? 'Renseignez le montant, ou importez un tableau' : '');
+        f.elements.y.setCustomValidity(need && !(num(f.elements.y.value) > 0) ? 'Renseignez la durée, ou importez un tableau' : '');
+      };
+      f.addEventListener('input', chk); file.addEventListener('change', async () => { if (file.files[0]) { ta.value = await file.files[0].text(); chk(); } }); chk();
     }
   });
 }
@@ -386,8 +467,8 @@ function carac(b) { // caractéristiques du bien : étiquettes + lignes de déta
 const fm = d => d.toLocaleDateString('fr-FR', {month: '2-digit', year: 'numeric'});
 function credRow(b, c, k) {
   return `<div class="item clk" data-a="editK" data-b="${b.id}" data-c="${c.id}"><div class="row"><b>${esc(c.type)}</b>${k ? `<b>${k.diff && !k.ass ? 'remboursement différé' : money(k.tot) + ' par mois'}</b>` : '<span class="sub">à compléter</span>'}</div>` + (k ?
-    kv('Emprunté', money(num(c.m)) + ', ' + rate(num(c.t)) + ', ' + num(c.y) + ' ans') + (k.diff ? kv('Début des remboursements', fm(k.deb)) : kv('Mensualité hors assurance', money(k.mens))) + (num(c.as) > 0 ? kv('Assurance emprunteur', k.ass ? money(k.ass) + ' par mois, depuis ' + fm(k.ad) : k.m >= k.n ? 'terminée' : money(num(c.as)) + ' par mois, à partir de ' + fm(k.ad)) : '') +
-    kv('Capital restant dû', money(k.crd) + (k.reel ? ' (relevé du ' + dfr(k.rd) + ')' : '')) + kv('Fin du crédit', fm(k.fin)) +
+    kv('Emprunté', money(num(c.m)) + ', ' + rate(num(c.t)) + ', ' + num(c.y) + ' ans') + (k.ta ? kv('Source', 'tableau d’amortissement importé') : '') + (k.diff ? kv('Début des remboursements', fm(k.deb)) : kv('Mensualité hors assurance', money(k.mens))) + (k.ta ? kv('Assurance emprunteur', k.ass > 0 ? money(k.ass) + ' ce mois-ci (selon le tableau)' : 'aucune ce mois-ci') : num(c.as) > 0 ? kv('Assurance emprunteur', k.ass ? money(k.ass) + ' par mois, depuis ' + fm(k.ad) : k.m >= k.n ? 'terminée' : money(num(c.as)) + ' par mois, à partir de ' + fm(k.ad)) : '') +
+    kv('Capital restant dû', money(k.crd) + (k.ta ? ' (après l’échéance du ' + dfr(k.rd) + ')' : k.reel ? ' (relevé du ' + dfr(k.rd) + ')' : '')) + kv('Fin du crédit', fm(k.fin)) + (k.ta ? kv('Intérêts et assurance restants à payer', money(k.restI + k.restA)) + kv('Coût total du crédit (intérêts, assurance, frais)', money(k.cout)) : '') +
     `<div class="bar"><i style="width:${k.pct.toFixed(0)}%;background:var(--acc)"></i></div><div class="row sub"><span>${k.pct.toFixed(0)} % du capital remboursé</span><span>${k.m} mois sur ${k.n}</span></div>` : '') + '</div>';
 }
 function imCard(b) {
@@ -532,7 +613,7 @@ function rapportPdf(sec) { // rapport du profil actif, complet ou limité aux pa
       L('Valeur de revente estimée', eur(x.val)); L('Plus-value éventuelle', sg2(x.pv) + ' (' + pctf(x.cost ? x.pv / x.cost * 100 : 0) + ')');
       x.c.list.forEach(({c: k, k: q}) => {
         if (!q) return; L(k.type, q.diff && !q.ass ? 'remboursement différé' : eur(q.tot) + ' par mois', {b: 1});
-        d.sub('Emprunté ' + eur(num(k.m)) + ', ' + rate(num(k.t)) + ', ' + num(k.y) + ' ans, capital restant dû ' + eur(q.crd) + (q.reel ? ' (relevé du ' + dfr(q.rd) + ')' : '') + ', fin ' + fm(q.fin) + (q.diff ? ', remboursements à partir de ' + fm(q.deb) : '') + (num(k.as) > 0 ? ', assurance ' + eur(num(k.as)) + ' par mois' : ''), {ind: 16});
+        d.sub('Emprunté ' + eur(num(k.m)) + ', ' + rate(num(k.t)) + ', ' + num(k.y) + ' ans, capital restant dû ' + eur(q.crd) + (q.ta ? ' (d’après le tableau d’amortissement, après l’échéance du ' + dfr(q.rd) + ')' : q.reel ? ' (relevé du ' + dfr(q.rd) + ')' : '') + ', fin ' + fm(q.fin) + (q.diff ? ', remboursements à partir de ' + fm(q.deb) : '') + (num(k.as) > 0 ? ', assurance ' + eur(num(k.as)) + ' par mois' : ''), {ind: 16});
         d.bar(q.pct / 100, S.set.col.im, 16);
       });
       if (x.c.list.length) L('Mensualité totale des crédits', eur(x.c.mens) + ' par mois', {b: 1});
