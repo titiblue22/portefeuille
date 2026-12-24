@@ -170,7 +170,8 @@ function norm(d) { // complète les données manquantes (import ou ancienne vers
     snaps: Array.isArray(d.snaps) ? d.snaps : [],
     dt: Array.isArray(d.dt) ? d.dt : [], // autres dettes (prêt auto, crédit conso…)
     obj: Array.isArray(d.obj) ? d.obj : [], // objectifs
-    tmi: d.tmi ?? 11, // tranche marginale d’imposition du foyer (%), pour l’impôt sur les loyers
+    tmi: d.tmi ?? 11,
+    rev: d.rev ?? '', // revenus nets mensuels du foyer // tranche marginale d’imposition du foyer (%), pour l’impôt sur les loyers
     set: {...b.set, ...s, col: {...b.set.col, ...(s.col || {})}}
   };
 }
@@ -389,12 +390,16 @@ function impLoy(b, c, lp) { // impôt annuel estimé sur les loyers : impôt sur
 function bien(b) {
   if (b.mode === 'Location') return {loc: 1, net: 0, pv: 0, val: 0, mo: num(b.lo) + num(b.lc) + num(b.lt) / 12};
   const c = cred(b), ach = num(b.pa), fn = num(b.fn), ap = num(b.ap), cost = ach + fn, val = num(b.rv) || ach, lp = num(b.lp), mo = c.mens + (num(b.ch) + num(b.cc) + num(b.tf)) / 12; // plus-value = revente − (prix + frais de notaire)
-  const tx = impLoy(b, c, lp);
-  return {loc: 0, c, ach, fn, ap, cost, val, pv: val - cost, net: val - c.crd, mo, lp, rb: cost ? lp * 12 / cost * 100 : 0, rn: cost ? (lp * 12 - num(b.ch) - num(b.cc) - num(b.tf)) / cost * 100 : 0, cf: lp - mo, tx, cfa: lp - mo - tx.imp / 12};
+  const tx = impLoy(b, c, lp), emp = (b.cr || []).reduce((a, k) => a + num(k.m), 0), vlo = num(b.rvl) || val, vhi = num(b.rvh) || val; // emp : total emprunté
+  return {emp, rest: cost - ap - emp, vlo, vhi, netLo: vlo - c.crd, netHi: vhi - c.crd, rng: num(b.rvl) > 0 || num(b.rvh) > 0, loc: 0, c, ach, fn, ap, cost, val, pv: val - cost, net: val - c.crd, mo, lp, rb: cost ? lp * 12 / cost * 100 : 0, rn: cost ? (lp * 12 - num(b.ch) - num(b.cc) - num(b.tf)) / cost * 100 : 0, cf: lp - mo, tx, cfa: lp - mo - tx.imp / 12};
 }
 const imCol = b => b.col || COL[(Math.max(0, S.im.indexOf(b)) + 2) % COL.length]; // couleur d’un bien (une par défaut pour chacun)
-const totIm = () => S.im.filter(b => !off(b)).reduce((a, b) => { const x = bien(b); return {net: a.net + x.net, pv: a.pv + x.pv, mo: a.mo + x.mo, me: a.me + (x.loc ? 0 : x.c.mens), lp: a.lp + (x.loc ? 0 : x.lp), imp: a.imp + (x.loc ? 0 : x.tx.imp)}; }, {net: 0, pv: 0, mo: 0, me: 0, lp: 0, imp: 0});
+const totIm = () => S.im.filter(b => !off(b)).reduce((a, b) => { const x = bien(b); return {netLo: a.netLo + (x.loc ? 0 : x.netLo), netHi: a.netHi + (x.loc ? 0 : x.netHi), rng: a.rng || !!x.rng, net: a.net + x.net, pv: a.pv + x.pv, mo: a.mo + x.mo, me: a.me + (x.loc ? 0 : x.c.mens), lp: a.lp + (x.loc ? 0 : x.lp), imp: a.imp + (x.loc ? 0 : x.tx.imp)}; }, {netLo: 0, netHi: 0, rng: false, net: 0, pv: 0, mo: 0, me: 0, lp: 0, imp: 0});
 const totDt = () => S.dt.reduce((a, c) => { const k = cred1(c); return {crd: a.crd + (k ? k.crd : 0), mens: a.mens + (k ? k.tot : 0)}; }, {crd: 0, mens: 0}); // autres dettes : capital restant dû et mensualités
+function endet() { // taux d’endettement : mensualités de crédit (assurance comprise) / revenus nets mensuels du foyer, 70 % des loyers perçus ajoutés aux revenus
+  const im = S.im.filter(b => !off(b) && b.mode !== 'Location').map(b => bien(b)), ch = im.reduce((a, x) => a + x.c.mens, 0) + totDt().mens, loy = im.reduce((a, x) => a + x.lp, 0) * .7, rev = num(S.rev) + loy;
+  return {ch, rev, loy, rev0: num(S.rev), t: rev > 0 ? ch / rev * 100 : null};
+}
 const patri = () => { const ep = totEp().s, inv = totInv().cur, im = totIm().net, dt = totDt().crd; return {ep, inv, im, dt, total: ep + inv + im - dt}; };
 function objVal(o) { // valeur actuelle suivie par un objectif
   if (o.src && o.src.startsWith('c:')) { let v = 0; S.ep.forEach(b => b.c.forEach(c => { if ('c:' + c.id === o.src) v = num(c.solde); })); return v; }
@@ -408,11 +413,12 @@ const plTxt = x => `<span class="${x.pl >= 0 ? 'pos' : 'neg'}">${x.pl > 0 && !S.
 /* Courbe SVG générique : pts = [{t, v}] triés par date ; ref = ligne pointillée facultative (ex. prix de revient) ; gid = id unique du dégradé */
 function lineSvg(pts, gid, ref) {
   const W = 320, H = 140, p = 8, t0 = pts[0].t, t1 = pts[pts.length - 1].t;
-  const vs = pts.map(x => x.v).concat(ref > 0 ? [ref] : []), mn = Math.min(...vs), mx = Math.max(...vs), rg = (mx - mn) || 1;
+  const band = pts.some(x => x.lo > 0 || x.hi > 0), lo = x => x.lo > 0 ? x.lo : x.v, hi = x => x.hi > 0 ? x.hi : x.v; // fourchette facultative : estimations basse et haute
+  const vs = pts.map(x => x.v).concat(band ? pts.flatMap(x => [lo(x), hi(x)]) : [], ref > 0 ? [ref] : []), mn = Math.min(...vs), mx = Math.max(...vs), rg = (mx - mn) || 1;
   const X = t => p + (t1 > t0 ? (t - t0) / (t1 - t0) : .5) * (W - 2 * p), Y = v => p + (1 - (v - mn) / rg) * (H - 2 * p);
   const line = 'M' + pts.map(x => X(x.t).toFixed(1) + ',' + Y(x.v).toFixed(1)).join('L'), r = pts.length > 24 ? 0 : 3;
   return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;margin-top:10px"><defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--acc)" stop-opacity=".3"/><stop offset="1" style="stop-color:var(--acc)" stop-opacity="0"/></linearGradient></defs>
-  <path d="${line}L${X(t1).toFixed(1)},${H}L${X(t0).toFixed(1)},${H}Z" fill="url(#${gid})"/>
+  ${band ? `<path d="M${pts.map(x => X(x.t).toFixed(1) + ',' + Y(hi(x)).toFixed(1)).join('L')}L${pts.slice().reverse().map(x => X(x.t).toFixed(1) + ',' + Y(lo(x)).toFixed(1)).join('L')}Z" style="fill:var(--acc)" fill-opacity=".18"/>` : `<path d="${line}L${X(t1).toFixed(1)},${H}L${X(t0).toFixed(1)},${H}Z" fill="url(#${gid})"/>`}
   ${ref > 0 ? `<line x1="${p}" x2="${W - p}" y1="${Y(ref).toFixed(1)}" y2="${Y(ref).toFixed(1)}" stroke="var(--tx2)" stroke-width="1.5" stroke-dasharray="4 4"/>` : ''}
   <path d="${line}" fill="none" stroke="var(--acc)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
   ${r ? pts.map(x => `<circle cx="${X(x.t).toFixed(1)}" cy="${Y(x.v).toFixed(1)}" r="${r}" fill="var(--card)" stroke="var(--acc)" stroke-width="2"/>`).join('') : ''}</svg>`;
@@ -459,6 +465,8 @@ function alertes() { // points à surveiller
   S.ep.forEach(b => b.c.filter(c => !off(c)).forEach(c => { if (num(c.plaf) > 0 && num(c.solde) >= num(c.plaf)) A2.push({t: (c.nom || c.type) + ' (' + b.nom + ') : plafond atteint', a: 'data-a="tab" data-t="ep"'}); }));
   const fins = [...S.im.filter(b => !off(b)).flatMap(b => (b.cr || []).map(c => [c, b.nom])), ...S.dt.map(c => [c, c.nom || c.type])];
   fins.forEach(([c, nm]) => { const k = cred1(c); if (k && k.crd > 0 && k.fin <= dans(3)) A2.push({t: c.type + ' (' + nm + ') : se termine en ' + fm(k.fin), a: 'data-a="tab" data-t="' + (S.dt.includes(c) ? 'ov' : 'im') + '"'}); });
+  S.im.filter(b => !off(b) && b.mode !== 'Location').forEach(b => { const x = bien(b); if ((x.ap > 0 || x.emp > 0) && x.rest > .5) A2.push({t: b.nom + ' : reste à financer ' + money(x.rest), a: 'data-a="tab" data-t="im"'}); });
+  { const x = endet(); if (x.t !== null && x.t > 35) A2.push({t: 'Taux d’endettement de ' + f2.format(x.t) + ' %, au-dessus de 35 %', a: 'data-a="tab" data-t="ov"'}); }
   let vieux = 0; const lim = new Date(); lim.setDate(lim.getDate() - 30);
   S.inv.forEach(b => b.e.forEach(e => e.p.filter(p => !off(p) && pr(p).q > 0).forEach(p => { const d = p.pcd || [...(p.v || []), ...(p.vt || [])].map(l => l.d || '').sort().pop() || ''; if (!d || new Date(d + 'T12:00') < lim) vieux++; })));
   if (vieux) A2.push({t: vieux + ' produit' + (vieux > 1 ? 's' : '') + ' : cours non mis à jour depuis plus d’un mois', a: 'data-a="cours"'});
@@ -472,6 +480,14 @@ function objCard() { // objectifs : progression et effort mensuel nécessaire
     return `<div class="item clk" data-a="editObj" data-id="${o.id}"><div class="row"><b>${esc(o.nom)}</b><span>${money(v)} sur ${money(c)}</span></div>${S.set.hide ? '' : `<div class="bar"><i style="width:${pc.toFixed(0)}%;background:${pc >= 100 ? '#34c759' : 'var(--acc)'}"></i></div>`}<div class="row sub"><span>${hq(pc.toFixed(0) + ' %')}${o.dl ? ', échéance ' + dfr(o.dl) : ''}</span><span>${reste <= 0 ? 'Objectif atteint' : money(reste) + ' restants' + (mo && o.dl >= today() ? ', soit ' + money(reste / mo) + ' par mois' : '')}</span></div></div>`;
   }).join('') : '<div class="sub" style="margin-top:6px">Fixez un montant à atteindre (épargne de précaution, apport…) et suivez votre progression.</div>'}</div>`;
 }
+function endCard() { // taux d’endettement, comparé au seuil de 35 % appliqué par les banques
+  const x = endet(); if (!(x.ch > 0) && !(x.rev0 > 0)) return '';
+  if (x.t === null) return `<div class="card"><b>Taux d’endettement</b><div class="sub" style="margin-top:4px">Mensualités de crédit : ${money(x.ch)} par mois. Indiquez les revenus nets mensuels du foyer dans les Réglages pour calculer le taux.</div></div>`;
+  const col = x.t > 35 ? '#ff3b30' : x.t > 30 ? '#ff9500' : '#34c759', marge = x.rev * .35 - x.ch;
+  return `<div class="card"><div class="row"><b>Taux d’endettement</b><b style="color:${col}">${hq(f2.format(x.t) + ' %')}</b></div>${S.set.hide ? '' : `<div class="bar"><i style="width:${Math.min(100, x.t / 50 * 100)}%;background:${col}"></i></div>`}
+    <div class="sub">Mensualités ${money(x.ch)} pour des revenus de ${money(x.rev)} par mois${x.loy > 0 ? ' (dont 70 % des loyers perçus, ' + money(x.loy) + ')' : ''}</div>
+    <div class="sub">${marge >= 0 ? 'Marge avant le seuil de 35 % : ' + money(marge) + ' de mensualité' : 'Au-dessus du seuil de 35 % utilisé par les banques, de ' + money(-marge) + ' par mois'}</div></div>`;
+}
 function dtCard() { // autres dettes (hors crédits immobiliers)
   const t = totDt();
   return `<div class="card"><div class="row"><b>Autres dettes</b><button class="btn" data-a="addDt">Ajouter</button></div>${S.dt.length ? S.dt.map(c => credRow(c, cred1(c), `data-c="${c.id}"`, 'editDt', c.nom)).join('') + kv('<b>Total</b>', '<b>' + money(t.crd) + '</b>, ' + money(t.mens) + ' par mois') : '<div class="sub" style="margin-top:6px">Prêt auto, crédit à la consommation… Le capital restant dû est déduit du patrimoine total. Les crédits immobiliers se gèrent dans l’onglet Immobilier.</div>'}</div>`;
@@ -483,13 +499,13 @@ function vOv() {
   // détail par banque / courtier / bien
   const det = [...S.ep.map(b => ({n: b.nom + ', épargne', v: bEp(b).s, c: b.col})), ...S.inv.map(b => ({n: b.nom + ', investissements', v: bInv(b).cur, c: b.col})), ...S.im.filter(b => b.mode !== 'Location' && !off(b)).map(b => ({n: b.nom + ', immobilier', v: bien(b).net, c: imCol(b)}))].filter(x => x.v > 0);
   const snaps = [...S.snaps].sort((a, b) => a.date < b.date ? 1 : -1);
-  return (al.length ? `<div class="card"><b>À surveiller</b>${al.map(x => `<div class="item clk" ${x.a}><span>${esc(x.t)}</span></div>`).join('')}</div>` : '') + `<div class="card"><div class="sub">Patrimoine total${P2.dt > 0 ? ' (dettes déduites)' : ''}</div><div class="big">${money(t)}</div>${P2.dt > 0 ? `<div class="sub">Dont autres dettes : −${money(P2.dt)}</div>` : ''}${na ? `<div class="sub clk" data-a="tab" data-t="ar" style="margin-top:4px">${na} élément${na > 1 ? 's' : ''} archivé${na > 1 ? 's' : ''} (clôturés ou vendus), non compté${na > 1 ? 's' : ''}</div>` : ''}</div>
+  return (al.length ? `<div class="card"><b>À surveiller</b>${al.map(x => `<div class="item clk" ${x.a}><span>${esc(x.t)}</span></div>`).join('')}</div>` : '') + `<div class="card"><div class="sub">Patrimoine total${P2.dt > 0 ? ' (dettes déduites)' : ''}</div><div class="big">${money(t)}</div>${P2.dt > 0 ? `<div class="sub">Dont autres dettes : −${money(P2.dt)}</div>` : ''}${(() => { const ti = totIm(); return ti.rng ? `<div class="sub">Selon les estimations immobilières basses et hautes : de ${money(t - ti.net + ti.netLo)} à ${money(t - ti.net + ti.netHi)}</div>` : ''; })()}${na ? `<div class="sub clk" data-a="tab" data-t="ar" style="margin-top:4px">${na} élément${na > 1 ? 's' : ''} archivé${na > 1 ? 's' : ''} (clôturés ou vendus), non compté${na > 1 ? 's' : ''}</div>` : ''}</div>
   ${objCard()}
   <div class="card"><b>Répartition par catégorie</b>${donut(cat)}</div>
   <div class="card"><details data-p="detail"${OPEN.has('detail') ? ' open' : ''}><summary class="keep" style="font-size:16px;font-weight:600">Répartition détaillée</summary>${donut(det)}</details></div>
   <div class="card"><div class="row"><b>Évolution du patrimoine</b><button class="btn" data-a="snap">Enregistrer un instantané</button></div>${chart()}
     ${snaps.length ? `<div class="snaps">${snaps.map(s => `<div class="item row"><div><b>${dfr(s.date)}</b><div class="sub">Épargne ${money(s.ep)}, investissements ${money(s.inv)}${s.im ? ', immobilier ' + money(s.im) : ''}${num(s.dt) > 0 ? ', dettes −' + money(s.dt) : ''}</div></div><div class="hd"><b>${money(s.total)}</b><button class="ib" data-a="delSnap" data-id="${s.id}" aria-label="Supprimer l’instantané">${ic(ICONS.x)}</button></div></div>`).join('')}</div>` : ''}</div>
-  ${dtCard()}`;
+  ${dtCard()}${endCard()}`;
 }
 
 /* ===================== Épargne ===================== */
@@ -631,18 +647,38 @@ function carac(b) { // caractéristiques du bien : étiquettes + lignes de déta
   const note = b.nt ? `<div class="sub" style="margin-top:6px;white-space:pre-wrap">${esc(b.nt)}</div>` : '';
   return tags.length || l || note ? `<div style="margin-top:10px">${tags.length ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px">${tags.join('')}</div>` : ''}${l}${note}</div>` : '';
 }
-function hvBlock(b) { // historique des estimations de la valeur du bien
+const fourch = (lo, hi) => num(lo) > 0 || num(hi) > 0 ? (num(lo) > 0 ? money(num(lo)) : '…') + ' à ' + (num(hi) > 0 ? money(num(hi)) : '…') : ''; // fourchette basse à haute
+function hvBlock(b) { // historique des estimations de la valeur du bien (basse, moyenne, haute)
   const h = [...(b.hv || [])].sort((x, y) => (x.d || '') < (y.d || '') ? 1 : -1), k = 'hv-' + b.id;
-  const pts = [...(b.d && num(b.pa) > 0 ? [{t: +new Date(b.d + 'T12:00'), v: num(b.pa)}] : []), ...h.filter(x => x.d).map(x => ({t: +new Date(x.d + 'T12:00'), v: num(x.v)}))].sort((a, c) => a.t - c.t);
-  return `<details data-p="${k}"${OPEN.has(k) ? ' open' : ''}><summary>Historique de la valeur${h.length ? ' (' + h.length + ' estimation' + (h.length > 1 ? 's' : '') + ')' : ''}</summary>${pts.length >= 2 ? lineSvg(pts, 'gh' + b.id) + '<div class="sub">Premier point : prix d’achat</div>' : ''}${h.map(x => `<div class="lot row"><span>${x.d ? dfr(x.d) : 'Date inconnue'}</span><b>${money(num(x.v))}</b><button class="ib" data-a="delHV" data-b="${b.id}" data-c="${x.id}" aria-label="Supprimer l’estimation">${ic(ICONS.x)}</button></div>`).join('')}<button class="btn full" data-a="addHV" data-b="${b.id}">Nouvelle estimation</button></details>`;
+  const pts = [...(b.d && num(b.pa) > 0 ? [{t: +new Date(b.d + 'T12:00'), v: num(b.pa)}] : []), ...h.filter(x => x.d).map(x => ({t: +new Date(x.d + 'T12:00'), v: num(x.v), lo: num(x.lo), hi: num(x.hi)}))].sort((a, c) => a.t - c.t);
+  return `<details data-p="${k}"${OPEN.has(k) ? ' open' : ''}><summary>Historique de la valeur${h.length ? ' (' + h.length + ' estimation' + (h.length > 1 ? 's' : '') + ')' : ''}</summary>${pts.length >= 2 ? lineSvg(pts, 'gh' + b.id) + `<div class="sub">Premier point : prix d’achat${pts.some(x => x.lo || x.hi) ? '. Zone colorée : estimations basse et haute' : ''}</div>` : ''}${h.map(x => `<div class="lot row"><div class="clk" data-a="editHV" data-b="${b.id}" data-c="${x.id}" style="flex:1"><div class="row"><span>${x.d ? dfr(x.d) : 'Date inconnue'}</span><b>${money(num(x.v))}</b></div>${fourch(x.lo, x.hi) ? `<div class="sub" style="text-align:right">de ${fourch(x.lo, x.hi)}</div>` : ''}</div><button class="ib" data-a="delHV" data-b="${b.id}" data-c="${x.id}" aria-label="Supprimer l’estimation">${ic(ICONS.x)}</button></div>`).join('')}<button class="btn full" data-a="addHV" data-b="${b.id}">Nouvelle estimation</button></details>`;
 }
-function setRv(b) { const h = (b.hv || []).filter(x => x.d).sort((x, y) => x.d < y.d ? -1 : 1); if (h.length) b.rv = num(h[h.length - 1].v); } // la valeur retenue est la plus récente
-function addHv(b, d, v) { b.hv = b.hv || []; const i = b.hv.findIndex(x => x.d === d); if (i >= 0) b.hv[i].v = v; else b.hv.push({id: uid(), d, v}); }
-function hvForm(bid) {
-  const b = fb('im', bid);
-  openSheet('Nouvelle estimation', `<div class="sub" style="margin-top:8px">${esc(b.nom)}</div>` + F.d('d', 'Date de l’estimation', today()) + F.n('v', 'Valeur estimée (€)', '', P2 + ' required'), {
-    ok: f => { addHv(b, f.get('d') || today(), rd(f.get('v'), 2)); setRv(b); }
+function setRv(b) { const h = (b.hv || []).filter(x => x.d).sort((x, y) => x.d < y.d ? -1 : 1); if (h.length) { const l = h[h.length - 1]; b.rv = num(l.v); b.rvl = num(l.lo) || ''; b.rvh = num(l.hi) || ''; } } // la valeur retenue est la plus récente
+function addHv(b, d, v, lo, hi) { b.hv = b.hv || []; const o = {v, lo: num(lo) || '', hi: num(hi) || ''}, i = b.hv.findIndex(x => x.d === d); if (i >= 0) Object.assign(b.hv[i], o); else b.hv.push({id: uid(), d, ...o}); }
+function estChk(lo, mo, hi, req) { // contrôle d’une estimation : basse ≤ moyenne ≤ haute ; la moyenne peut se déduire de la basse et de la haute
+  const L2 = num(lo.value), H2 = num(hi.value), M2 = num(mo.value) || (L2 > 0 && H2 > 0 ? (L2 + H2) / 2 : 0);
+  mo.setCustomValidity(req && !(M2 > 0) ? 'Indiquez la valeur moyenne, ou les estimations basse et haute' : L2 > 0 && M2 > 0 && L2 > M2 ? 'L’estimation basse dépasse la valeur moyenne' : H2 > 0 && M2 > 0 && H2 < M2 ? 'L’estimation haute est inférieure à la valeur moyenne' : '');
+  mo.placeholder = !num(mo.value) && L2 > 0 && H2 > 0 ? 'Auto : ' + nf.format((L2 + H2) / 2) : '0';
+}
+const estMoy = (lo, mo, hi) => num(mo) > 0 ? rd(mo, 2) : num(lo) > 0 && num(hi) > 0 ? rd((num(lo) + num(hi)) / 2, 2) : 0;
+function hvForm(bid, hid) {
+  const b = fb('im', bid), x = hid ? b.hv.find(y => y.id === hid) : {d: today(), v: '', lo: '', hi: ''};
+  openSheet(hid ? 'Modifier l’estimation' : 'Nouvelle estimation', `<div class="sub" style="margin-top:8px">${esc(b.nom)}</div>` + F.d('d', 'Date de l’estimation', x.d) + F.n('lo', 'Estimation basse (€), facultatif', x.lo, P2) + F.n('v', 'Estimation moyenne (€), vide pour la moyenne de la basse et de la haute', x.v, P2) + F.n('hi', 'Estimation haute (€), facultatif', x.hi, P2), {
+    ok: f => { const v = estMoy(f.get('lo'), f.get('v'), f.get('hi')), lo = rd(f.get('lo'), 2), hi = rd(f.get('hi'), 2), d = f.get('d') || ''; if (hid) Object.assign(x, {d, v, lo: lo || '', hi: hi || ''}); else addHv(b, d || today(), v, lo, hi); setRv(b); },
+    del: hid && (() => { b.hv = b.hv.filter(y => y !== x); setRv(b); }),
+    init: f => { const E = f.elements, c = () => estChk(E.lo, E.v, E.hi, true); f.addEventListener('input', c); c(); }
   });
+}
+function simVente(b, sale) { // vente simulée aujourd’hui : impôt sur la plus-value, crédits soldés, pénalités, montant restant
+  return venteBien({...b, ds: today(), mv: sale, imp: ''});
+}
+function simBlock(b, x) { // simulation de vente d’un bien encore détenu
+  if (!(x.val > 0)) return '';
+  const k = 'sim-' + b.id, cas = [['Estimation moyenne', x.val], ...(x.rng ? [['Estimation basse', x.vlo], ['Estimation haute', x.vhi]] : [])];
+  const col = (l, v) => { const r = simVente(b, v); return `<div class="lot"><div class="row"><b>${l}</b><b>${money(v)}</b></div>` +
+    (r.fv > 0 ? kv('Frais de vente', '−' + money(r.fv)) : '') + kv('Impôt sur la plus-value', r.tx.exo ? 'exonéré (' + esc(r.tx.why || 'résidence principale') + ')' : r.impot > 0 ? '−' + money(r.impot) : 'aucun') +
+    (r.crd > 0 ? kv('Crédits à rembourser', '−' + money(r.crd)) : '') + (r.ira > 0 ? kv('Pénalités de remboursement anticipé' + (r.iraEst ? ' (maximum légal)' : ''), '−' + money(r.ira)) : '') + kv('<b>Montant restant</b>', '<b>' + money(r.net) + '</b>') + '</div>'; };
+  return `<details data-p="${k}"${OPEN.has(k) ? ' open' : ''}><summary>Simuler une vente aujourd’hui</summary>${cas.map(([l, v]) => col(l, v)).join('')}<div class="sub" style="margin-top:6px">Estimation indicative${b.rp ? ', bien déclaré comme résidence principale' : ''}. Pour l’affiner, renseignez dans la fiche les frais d’agence, les pénalités prévues et la résidence principale (rubrique « Fin de détention »), sans saisir de date de vente.</div></details>`;
 }
 const fm = d => d.toLocaleDateString('fr-FR', {month: '2-digit', year: 'numeric'});
 function credRow(c, k, at, act, nom) { // at : attributs data identifiant le crédit ; act : action de modification
@@ -657,7 +693,8 @@ function imCard(b) {
   const x = bien(b);
   let d;
   if (x.loc) d = kv('Loyer', money(num(b.lo)) + ' par mois') + kv('Charges', money(num(b.lc)) + ' par mois') + kv('Taxe d’ordures ménagères', money(num(b.lt)) + ' par an') + kv('<b>Total mensuel</b>', '<b>' + money(x.mo) + '</b>') + kv('Total annuel', money(x.mo * 12));
-  else d = kv('Prix d’achat', money(x.ach) + (b.d ? ', le ' + dfr(b.d) : '')) + (surf(b) > 0 ? kv('Prix d’achat au m²', money(x.ach / surf(b))) : '') + kv('Valeur de revente estimée', money(x.val) + (surf(b) > 0 ? ' (' + money(x.val / surf(b)) + ' par m²)' : '')) + hvBlock(b) + (x.fn > 0 ? kv('Frais de notaire', money(x.fn)) + kv('Coût d’acquisition total', money(x.cost)) : '') + (x.ap > 0 ? kv('Apport personnel', money(x.ap) + (x.cost ? ' (' + (x.ap / x.cost * 100).toFixed(0) + ' % du coût)' : '')) + kv('Reste à financer', money(Math.max(0, x.cost - x.ap))) : '') + kv('Plus-value éventuelle', sg(x.pv) + ' (' + pctf(x.cost ? x.pv / x.cost * 100 : 0) + ')') +
+  else d = kv('Prix d’achat', money(x.ach) + (b.d ? ', le ' + dfr(b.d) : '')) + (surf(b) > 0 ? kv('Prix d’achat au m²', money(x.ach / surf(b))) : '') + kv('Valeur de revente estimée', money(x.val) + (surf(b) > 0 ? ' (' + money(x.val / surf(b)) + ' par m²)' : '')) + (x.rng ? kv('Fourchette d’estimation', 'de ' + fourch(b.rvl, b.rvh)) + kv('Valeur nette selon la fourchette', 'de ' + money(x.netLo) + ' à ' + money(x.netHi)) : '') + hvBlock(b) + (x.fn > 0 ? kv('Frais de notaire', money(x.fn)) + kv('Coût d’acquisition total', money(x.cost)) : '') +
+    (x.ap > 0 || x.emp > 0 ? (x.ap > 0 ? kv('Apport personnel', money(x.ap) + (x.cost ? ' (' + hq((x.ap / x.cost * 100).toFixed(0) + ' %') + ' du coût)' : '')) : '') + (x.emp > 0 ? kv('Montant emprunté (tous les crédits)', money(x.emp)) : '') + kv('Reste à financer', x.rest > .5 ? `<span class="neg">${money(x.rest)}</span>` : x.rest < -.5 ? 'aucun (financement supérieur de ' + money(-x.rest) + ')' : 'aucun') : '') + kv('Plus-value éventuelle', sg(x.pv) + ' (' + pctf(x.cost ? x.pv / x.cost * 100 : 0) + ')') + (x.rng ? kv('Plus-value selon la fourchette', 'de ' + sg(x.vlo - x.cost) + ' à ' + sg(x.vhi - x.cost)) : '') + simBlock(b, x) +
     x.c.list.map(o => credRow(o.c, o.k, `data-b="${b.id}" data-c="${o.c.id}"`, 'editK')).join('') + (x.c.list.length ? kv('<b>Mensualité totale des crédits</b>', '<b>' + money(x.c.mens) + ' par mois</b>') + (x.c.list.length > 1 ? kv('Capital restant dû total', money(x.c.crd)) : '') : '') + `<button class="btn full" data-a="addK" data-b="${b.id}">Ajouter un crédit</button>` +
     kv('Taxe foncière', money(num(b.tf)) + ' par an') + (num(b.cc) > 0 ? kv('Charges de copropriété', money(num(b.cc)) + ' par an') : '') + kv(num(b.cc) > 0 ? 'Autres charges' : 'Charges', money(num(b.ch)) + ' par an') +
     (x.lp > 0 ? kv('Loyer perçu', money(x.lp) + ' par mois') + kv('Rendement brut', f2.format(x.rb) + ' %') + kv('Rendement net (avant crédit)', f2.format(x.rn) + ' %') + kv('Impôt estimé sur les loyers', money(x.tx.imp) + ' par an') + `<div class="sub" style="text-align:right">${esc(x.tx.reg)}${x.tx.reg === 'Aucun impôt' ? '' : ', TMI ' + x.tx.tmi + ' % et prélèvements sociaux ' + rate(x.tx.ps) + (x.tx.note ? ' ; ' + x.tx.note : '')}</div>` : '') +
@@ -666,7 +703,7 @@ function imCard(b) {
 }
 function vIm() {
   const t = totIm(), act = S.im.filter(b => !off(b));
-  return `<div class="card"><div class="sub">Valeur nette immobilière (revente moins crédit restant)</div><div class="big">${money(t.net)}</div><div class="sub">Plus-value éventuelle : ${sg(t.pv)}</div><div class="sub">Mensualités de crédit : ${money(t.me)} par mois</div><div class="sub">Coût mensuel total : ${money(t.mo)}</div>${t.lp > 0 ? `<div class="sub">Loyers perçus : ${money(t.lp)} par mois</div><div class="sub">Bilan mensuel (loyers moins coût total) : ${sg(t.lp - t.mo)}</div><div class="sub">Impôt estimé sur les loyers : ${money(t.imp)} par an, bilan mensuel après impôt ${sg(t.lp - t.mo - t.imp / 12)}</div>` : ''}</div>` +
+  return `<div class="card"><div class="sub">Valeur nette immobilière (revente moins crédit restant)</div><div class="big">${money(t.net)}</div>${t.rng ? `<div class="sub">Selon les estimations basses et hautes : de ${money(t.netLo)} à ${money(t.netHi)}</div>` : ''}<div class="sub">Plus-value éventuelle : ${sg(t.pv)}</div><div class="sub">Mensualités de crédit : ${money(t.me)} par mois</div><div class="sub">Coût mensuel total : ${money(t.mo)}</div>${t.lp > 0 ? `<div class="sub">Loyers perçus : ${money(t.lp)} par mois</div><div class="sub">Bilan mensuel (loyers moins coût total) : ${sg(t.lp - t.mo)}</div><div class="sub">Impôt estimé sur les loyers : ${money(t.imp)} par an, bilan mensuel après impôt ${sg(t.lp - t.mo - t.imp / 12)}</div>` : ''}</div>` +
     (act.length ? '' : '<div class="empty">Aucun bien pour le moment.</div>') + (act.length > 1 ? '<div class="row" style="margin:4px 0"><button class="btn" data-a="foldAll" data-v="1">Tout replier</button><button class="btn" data-a="foldAll" data-v="0">Tout déplier</button></div>' : '') + act.map(imCard).join('') + '<button class="btn full" data-a="addI">Ajouter un bien</button>' + '<button class="btn full" data-a="pdf" data-s="im">Exporter l’immobilier en PDF</button>';
 }
 const finForm = b => '<label style="margin-top:20px;color:var(--tx)"><b>Fin de détention</b></label>' + F.d('ds', 'Date de vente (ou de fin de location), le bien est archivé à cette date', b.ds) + F.n('mv', 'Prix de vente (€), si vendu', b.mv) + F.n('fv', 'Honoraires d’agence et autres frais de vente (€), à la charge du vendeur', b.fv) + F.n('ira', 'Pénalités de remboursement anticipé (€), vide pour estimer le maximum légal, 0 si aucune', b.ira) + F.s('rp', 'Résidence principale (plus-value exonérée) ?', ['Non', 'Oui'], b.rp ? 'Oui' : 'Non') + F.n('imp', 'Impôt réel sur la plus-value (€), si connu : remplace l’estimation', b.imp);
@@ -681,14 +718,24 @@ const caracForm = b => '<label style="margin-top:20px;color:var(--tx)"><b>Caract
 function iForm(b) {
   const n = !b; b = b || {type:'Appartement', mode:'Propriété', nom:''};
   openSheet(n ? 'Nouveau bien' : 'Modifier le bien', F.t('nom', 'Nom (ex. Appartement Lyon)', b.nom, 'required') + F.s('type', 'Type de bien', IT, b.type) + F.s('mode', 'Statut', ['Propriété', 'Location'], b.mode) + F.c('col', 'Couleur', n ? COL[(S.im.length + 2) % COL.length] : imCol(b)) +
-    '<div data-g="P">' + F.n('pa', 'Prix d’achat (€)', b.pa) + F.d('d', 'Date d’achat', b.d) + F.n('fn', 'Frais de notaire (€)', b.fn) + F.n('ap', 'Apport personnel (€)', b.ap) + F.n('cc', 'Charges de copropriété (€ par an)', b.cc) + F.n('ch', 'Autres charges (assurance, entretien…) (€ par an)', b.ch) + F.n('tf', 'Taxe foncière (€ par an)', b.tf) + F.n('lp', 'Loyer perçu si le bien est loué (€ par mois)', b.lp) + F.s('rf', 'Régime fiscal des loyers', RFX, b.rf || RFX[0]) + F.n('rv', 'Valeur de revente estimée (€)', b.rv) + '<div class="sub" style="margin-top:12px">Les crédits (prêt principal, PTZ, etc.) s’ajoutent ensuite depuis la fiche du bien.</div></div>' +
+    '<div data-g="P">' + F.n('pa', 'Prix d’achat (€)', b.pa) + F.d('d', 'Date d’achat', b.d) + F.s('neuf', 'Logement', ['Ancien', 'Neuf'], b.neuf ? 'Neuf' : 'Ancien') + F.n('fn', 'Frais de notaire (€)', b.fn) + '<div class="sub nest" style="margin-top:6px"></div>' + F.n('ap', 'Apport personnel (€)', b.ap) + '<div class="sub fest" style="margin-top:6px"></div>' + F.n('cc', 'Charges de copropriété (€ par an)', b.cc) + F.n('ch', 'Autres charges (assurance, entretien…) (€ par an)', b.ch) + F.n('tf', 'Taxe foncière (€ par an)', b.tf) + F.n('lp', 'Loyer perçu si le bien est loué (€ par mois)', b.lp) + F.s('rf', 'Régime fiscal des loyers', RFX, b.rf || RFX[0]) + '<label style="margin-top:20px;color:var(--tx)"><b>Valeur de revente estimée</b></label>' + F.n('rvl', 'Estimation basse (€), facultatif', b.rvl) + F.n('rv', 'Estimation moyenne (€), vide pour la moyenne de la basse et de la haute', b.rv) + F.n('rvh', 'Estimation haute (€), facultatif', b.rvh) + '<div class="sub" style="margin-top:12px">Les crédits (prêt principal, PTZ, etc.) s’ajoutent ensuite depuis la fiche du bien.</div></div>' +
     '<div data-g="L">' + F.n('lo', 'Loyer (€ par mois)', b.lo) + F.n('lc', 'Charges (€ par mois)', b.lc) + F.n('lt', 'Taxe d’ordures ménagères (€ par an)', b.lt) + '</div>' + caracForm(b) + finForm(b), {
-    ok: f => { const v = {nom: f.get('nom').trim(), type: f.get('type'), mode: f.get('mode'), d: f.get('d') ?? (b.d || ''), col: f.get('col')}; ['pa', 'fn', 'ap', 'ch', 'tf', 'lp', 'rv', 'lo', 'lc', 'lt', 'cc', 'su', 'tr', 'np', 'an', 'tm', 'se', 'mv', 'fv', 'imp', 'ira'].forEach(k => { const x = f.get(k); v[k] = x === null ? (b[k] ?? '') : x.trim() === '' ? '' : num(x); });
-      ['ge', 'en', 'cx', 'tv', 'et', 'or', 'vu', 'dp', 'gs', 'nt', 'tp'].forEach(k => { const x = f.get(k).trim(); v[k] = x === '—' ? '' : x; }); v.co = f.getAll('co'); v.ex = f.getAll('ex'); v.ds = f.get('ds'); v.rp = f.get('rp') === 'Oui'; v.rf = f.get('rf') ?? (b.rf || ''); const was = !n && off(b), old = num(b.rv); const it = n ? (S.im.push({id: uid(), ...v, cr: []}), S.im[S.im.length - 1]) : Object.assign(b, v);
-      if (num(v.rv) > 0 && num(v.rv) !== old) { if (!(it.hv || []).length && old > 0) addHv(it, '', old); addHv(it, today(), num(v.rv)); } /* chaque nouvelle estimation est gardée dans l’historique */
+    ok: f => { const v = {nom: f.get('nom').trim(), type: f.get('type'), mode: f.get('mode'), d: f.get('d') ?? (b.d || ''), col: f.get('col')}; ['pa', 'fn', 'ap', 'ch', 'tf', 'lp', 'rv', 'rvl', 'rvh', 'lo', 'lc', 'lt', 'cc', 'su', 'tr', 'np', 'an', 'tm', 'se', 'mv', 'fv', 'imp', 'ira'].forEach(k => { const x = f.get(k); v[k] = x === null ? (b[k] ?? '') : x.trim() === '' ? '' : num(x); });
+      ['ge', 'en', 'cx', 'tv', 'et', 'or', 'vu', 'dp', 'gs', 'nt', 'tp'].forEach(k => { const x = f.get(k).trim(); v[k] = x === '—' ? '' : x; }); v.co = f.getAll('co'); v.ex = f.getAll('ex'); v.ds = f.get('ds'); v.rp = f.get('rp') === 'Oui'; v.rf = f.get('rf') ?? (b.rf || ''); v.neuf = f.get('neuf') === null ? !!b.neuf : f.get('neuf') === 'Neuf'; if (f.get('rv') !== null) v.rv = estMoy(v.rvl, v.rv, v.rvh) || ''; const was = !n && off(b), old = num(b.rv), oldL = num(b.rvl), oldH = num(b.rvh); const it = n ? (S.im.push({id: uid(), ...v, cr: []}), S.im[S.im.length - 1]) : Object.assign(b, v);
+      if (num(v.rv) > 0 && (num(v.rv) !== old || num(v.rvl) !== oldL || num(v.rvh) !== oldH)) { if (!(it.hv || []).length && old > 0) addHv(it, '', old, oldL, oldH); addHv(it, today(), num(v.rv), v.rvl, v.rvh); } /* chaque nouvelle estimation est gardée dans l’historique */
       if (!n && !was && off(b) && b.mode !== 'Location') { const x = venteBien(b); if (x.net > 0) AFTER = () => tForm(b, x.net, b.ds, 'Produit net de la vente de ' + b.nom + ' (crédits soldés, pénalités et impôt déduits)'); } },
     del: n ? 0 : () => { S.im = S.im.filter(x => x !== b); },
-    init: f => { const u = () => { const l = f.elements.mode.value === 'Location'; showG(f.querySelector('[data-g=P]'), !l); showG(f.querySelector('[data-g=L]'), l); }; f.elements.mode.addEventListener('change', u); u(); }
+    init: f => { const E = f.elements, u = () => { const l = E.mode.value === 'Location'; showG(f.querySelector('[data-g=P]'), !l); showG(f.querySelector('[data-g=L]'), l); }; E.mode.addEventListener('change', u); u();
+      const c = () => estChk(E.rvl, E.rv, E.rvh, false), fin = () => { // reste à financer, d’après le coût, l’apport et les crédits déjà saisis
+        const emp = n ? 0 : (b.cr || []).reduce((a, k) => a + num(k.m), 0), r = num(E.pa.value) + num(E.fn.value) - num(E.ap.value) - emp;
+        f.querySelector('.fest').textContent = num(E.pa.value) > 0 ? (emp ? 'Avec les crédits saisis (' + nf.format(emp) + '), ' : '') + (r > .5 ? 'reste à financer : ' + nf.format(r) + (emp ? '' : ' (à couvrir par les crédits, ajoutés ensuite depuis la fiche)') : r < -.5 ? 'financement supérieur de ' + nf.format(-r) + ' au coût d’acquisition' : 'financement complet') : ''; };
+      const NOT = {Ancien: 7.5, Neuf: 2.5}, nfr = () => { // frais de notaire proposés tant qu’ils n’ont pas été saisis à la main : environ 7,5 % dans l’ancien, 2,5 % dans le neuf
+        const t = NOT[E.neuf.value], est = Math.round(num(E.pa.value) * t / 100);
+        if (!E.fn.dataset.m && num(E.pa.value) > 0) E.fn.value = String(est);
+        f.querySelector('.nest').textContent = num(E.pa.value) > 0 ? 'Estimation : ' + nf.format(est) + ' (environ ' + String(t).replace('.', ',') + ' % du prix' + (E.neuf.value === 'Ancien' ? ' dans l’ancien' : ' dans le neuf') + '), à remplacer par le montant indiqué par le notaire' : ''; };
+      if (num(b.fn) > 0) E.fn.dataset.m = 1;
+      f.addEventListener('input', e => { if (e.target === E.fn) E.fn.dataset.m = E.fn.value.trim() ? 1 : ''; if (e.target === E.pa) nfr(); c(); fin(); });
+      f.addEventListener('change', e => { if (e.target === E.neuf) { nfr(); fin(); } }); c(); nfr(); fin(); }
   });
 }
 
@@ -752,6 +799,7 @@ function rapportPdf(sec) { // rapport du profil actif, complet ou limité aux pa
   if (on('syn')) {
   d.h2('Synthèse', S.set.col.ov); d.row('Patrimoine total' + (td.crd > 0 ? ' (dettes déduites)' : ''), eur(tot), {b: 1, s: 13});
   if (td.crd > 0) { d.row('Autres dettes (capital restant dû)', '-' + eur(td.crd)); S.dt.forEach(c => { const k = cred1(c); if (k) d.sub((c.nom || c.type) + ' : ' + eur(k.crd) + ' restant dû, ' + eur(k.tot) + ' par mois, fin ' + fm(k.fin), {ind: 8}); }); }
+  { const x = endet(); if (x.t !== null) d.row('Taux d’endettement', f2.format(x.t) + ' % (mensualités ' + eur(x.ch) + ', revenus ' + eur(x.rev) + ')'); }
   S.obj.forEach(o => { const v = objVal(o), c = num(o.cible); d.row('Objectif : ' + o.nom, eur(v) + ' sur ' + eur(c) + (c > 0 ? '   ' + Math.round(Math.min(100, v / c * 100)) + ' %' : '')); d.bar(c > 0 ? v / c : 0, S.set.col.ov); });
   [['Épargne', e.s, S.set.col.ep], ['Investissements', ti.cur, S.set.col.inv], ['Immobilier (valeur nette)', tm.net, S.set.col.im]].forEach(([n, v, col]) => { d.row(n, eur(v) + (tot > 0 ? '   ' + pc(v / tot * 100) : ''), {col}); d.bar(tot > 0 ? v / tot : 0, col); });
   }
@@ -798,7 +846,9 @@ function rapportPdf(sec) { // rapport du profil actif, complet ou limité aux pa
     if (x.loc) { L('Loyer', eur(num(b.lo)) + ' par mois'); L('Charges', eur(num(b.lc)) + ' par mois'); L('Taxe d’ordures ménagères', eur(num(b.lt)) + ' par an'); L('Total mensuel', eur(x.mo), {b: 1}); }
     else {
       L('Prix d’achat', eur(x.ach) + (b.d ? ', le ' + dfr(b.d) : '')); if (x.fn > 0) L('Frais de notaire', eur(x.fn)); if (x.ap > 0) L('Apport personnel', eur(x.ap) + ' (' + Math.round(x.ap / (x.cost || 1) * 100) + ' % du coût)');
-      L('Valeur de revente estimée', eur(x.val)); L('Plus-value éventuelle', sg2(x.pv) + ' (' + pctf(x.cost ? x.pv / x.cost * 100 : 0) + ')');
+      L('Valeur de revente estimée', eur(x.val)); if (x.rng) L('Fourchette d’estimation', (num(b.rvl) > 0 ? eur(num(b.rvl)) : '…') + ' à ' + (num(b.rvh) > 0 ? eur(num(b.rvh)) : '…'));
+      if (x.emp > 0 || x.ap > 0) L('Reste à financer (coût moins apport et crédits)', x.rest > .5 ? eur(x.rest) : 'aucun');
+      if (x.val > 0) { const r = simVente(b, x.val); L('Vente simulée aujourd’hui : montant restant', eur(r.net)); d.sub('Impôt sur la plus-value ' + (r.tx.exo ? 'exonéré' : eur(r.impot)) + ', crédits à rembourser ' + eur(r.crd) + (r.ira > 0 ? ', pénalités ' + eur(r.ira) : '') + (r.fv > 0 ? ', frais de vente ' + eur(r.fv) : ''), {ind: 8}); } L('Plus-value éventuelle', sg2(x.pv) + ' (' + pctf(x.cost ? x.pv / x.cost * 100 : 0) + ')');
       x.c.list.forEach(({c: k, k: q}) => {
         if (!q) return; L(k.type, q.diff && !q.ass ? 'remboursement différé' : eur(q.tot) + ' par mois', {b: 1});
         d.sub('Emprunté ' + eur(num(k.m)) + ', ' + rate(num(k.t)) + ', ' + yrs(num(k.y)) + ', capital restant dû ' + eur(q.crd) + (q.ta ? ' (d’après le tableau d’amortissement, après l’échéance du ' + dfr(q.rd) + ')' : q.reel ? ' (relevé du ' + dfr(q.rd) + ')' : '') + ', fin ' + fm(q.fin) + (q.diff ? ', remboursements à partir de ' + fm(q.deb) : '') + (num(k.as) > 0 ? ', assurance ' + eur(num(k.as)) + ' par mois' : ''), {ind: 16});
@@ -1275,6 +1325,7 @@ const cc = (c, at) => `<input type="color" class="cc" value="${/^#[0-9a-f]{6}$/i
 function rg() {
   const bk = [...S.ep.map(b => ['ep', b]), ...S.inv.map(b => ['inv', b]), ...S.im.map(b => ['im', b])];
   return `<label>Thème</label><div class="segc">${[['light', 'Clair'], ['dark', 'Sombre'], ['auto', 'Automatique']].map(([v, l]) => `<button class="${S.set.theme === v ? 'on' : ''}" data-a="theme" data-v="${v}">${l}</button>`).join('')}</div>
+  <label>Revenus nets mensuels du foyer, avant impôt sur le revenu (taux d’endettement)</label><input class="rev" inputmode="decimal" placeholder="0" value="${num(S.rev) > 0 ? vIn(S.rev) : ''}">
   <label>Tranche marginale d’imposition de ce profil (impôt estimé sur les loyers)</label><select class="tmi">${[0, 11, 30, 41, 45].map(v => `<option value="${v}"${num(S.tmi) === v ? ' selected' : ''}>${v} %</option>`).join('')}</select>
   <label>Couleur de chaque onglet</label><div class="grp">${Object.keys(TN).map(t => `<div>${TN[t]}<div class="sws">${sw(S.set.col[t], 'tcol', 'data-k="' + t + '"')}${cc(S.set.col[t], 'data-cc="t" data-k="' + t + '"')}</div></div>`).join('')}</div>
   <label>Couleur de chaque banque et de chaque bien</label><div class="grp">${bk.length ? bk.map(([k, b]) => `<div>${esc(b.nom)} <span class="sub">${k === 'ep' ? 'épargne' : k === 'im' ? 'immobilier' : 'investissements'}</span><div class="sws">${sw(k === 'im' ? imCol(b) : b.col, 'bcol', `data-k="${k}" data-b="${b.id}"`)}${cc(k === 'im' ? imCol(b) : b.col, `data-cc="b" data-k="${k}" data-b="${b.id}"`)}</div></div>`).join('') : '<div class="sub">Aucune banque pour le moment.</div>'}</div>
@@ -1316,8 +1367,9 @@ function demo() {
 function fillDemo() { // remplit le profil actif avec l’exemple, historique simulé sur 12 mois
   S = norm({...demo(), set: S.set});
   S.inv.forEach(b => b.e.forEach(e => { e.do = {'PEA': '2021-02-15', 'Assurance-vie UC': '2019-05-10', 'CTO': '2024-11-03', 'PER': '2023-01-20'}[e.type] || ''; }));
-  const lyon = S.im[0]; lyon.rf = RFX[0]; lyon.hv = [{id: uid(), d: '2023-06-01', v: 236000}, {id: uid(), d: '2025-03-15', v: 241000}, {id: uid(), d: today(), v: 245000}];
+  const lyon = S.im[0]; lyon.rf = RFX[0]; lyon.hv = [{id: uid(), d: '2023-06-01', v: 236000, lo: 228000, hi: 244000}, {id: uid(), d: '2025-03-15', v: 241000, lo: 233000, hi: 250000}, {id: uid(), d: today(), v: 245000, lo: 236000, hi: 255000}]; setRv(lyon);
   S.dt = [{id: uid(), type: 'Prêt auto', nom: 'Voiture', m: 15000, t: 4.5, y: 5, d: '2024-04-01', mp: '', mi: false, as: 9, rk: '', rd: '', ra: [{id: uid(), d: '2025-10-01', m: 2000, mo: 'durée', pen: ''}]}];
+  S.rev = 4200;
   S.obj = [{id: uid(), nom: 'Apport pour la résidence principale', cible: 90000, src: 'ep', dl: '2028-12-31'}, {id: uid(), nom: 'Épargne de précaution', cible: 20000, src: 'c:' + S.ep[0].c[0].id, dl: ''}];
   const e = totEp().s, v = totInv().cur, i = totIm().net, dt = totDt().crd, d = new Date();
   S.snaps = Array.from({length: 12}, (_, k) => {
@@ -1387,7 +1439,7 @@ const A = {
   addS: el => sForm(el.dataset.b, el.dataset.e, el.dataset.c), editS: el => sForm(el.dataset.b, el.dataset.e, el.dataset.c, el.dataset.l),
   allQ(el) { const f = el.closest('form'); if (f && f.allQ) f.allQ(); },
   cours: () => coursForm(),
-  addHV: el => hvForm(el.dataset.b),
+  addHV: el => hvForm(el.dataset.b), editHV: el => hvForm(el.dataset.b, el.dataset.c),
   delHV(el) { const b = fb('im', el.dataset.b); keepUndo(); b.hv = b.hv.filter(x => x.id !== el.dataset.c); setRv(b); save(); render(); showUndo('Estimation supprimée'); }, taux: () => tauxForm(),
   addDt: () => debtForm(), editDt: el => debtForm(el.dataset.c),
   addObj: () => objForm(), editObj: el => objForm(el.dataset.id),
@@ -1415,6 +1467,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('change', e => { // couleur personnalisée
   const t = e.target; if (t.classList && t.classList.contains('tmi')) { S.tmi = num(t.value); save(); render(); return; }
+  if (t.classList && t.classList.contains('rev')) { S.rev = Math.max(0, rd(t.value, 2)) || ''; save(); render(); toast('Revenus enregistrés'); return; }
   if (!t.classList || !t.classList.contains('cc')) return;
   if (t.dataset.cc === 't') S.set.col[t.dataset.k] = t.value; else fb(t.dataset.k, t.dataset.b).col = t.value;
   save(); render(); refresh();
