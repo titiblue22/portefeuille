@@ -468,11 +468,11 @@ function chart() { // évolution du patrimoine construite à partir des instanta
 }
 function pChart(p) { // évolution du cours d’un produit : prix unitaire de chaque versement, puis cours actuel
   const pts = (p.v || []).filter(l => l.d && num(l.pa) > 0).map(l => ({t: +new Date(l.d + 'T12:00'), v: num(l.pa)})).sort((a, b) => a.t - b.t), now = num(p.pc) > 0;
-  if (now) pts.push({t: Math.max(Date.now(), pts.length ? pts[pts.length - 1].t : 0), v: num(p.pc)});
+  if (now) pts.push({t: Math.max(p.pcd ? +new Date(p.pcd + 'T12:00') : Date.now(), pts.length ? pts[pts.length - 1].t : 0), v: num(p.pc)}); // cours actuel, à sa date
   if (pts.length < 2) return '<div class="sub">Ajoutez des achats à des dates différentes pour voir l’évolution du cours.</div>';
   const x = pr(p), vs = pts.map(q => q.v), first = vs[0], last = vs[vs.length - 1], fd = t => new Date(t).toLocaleDateString('fr-FR');
   return `<div style="margin:6px 0 8px"><div class="row sub"><b style="color:var(--tx)">Évolution du cours</b><span class="${last >= first ? 'pos' : 'neg'}">${pctf((last - first) / first * 100)}</span></div>${lineSvg(pts, 'g' + p.id, x.pru)}
-    <div class="row sub"><span>${fd(pts[0].t)}</span><span>${now ? 'aujourd’hui' : fd(pts[pts.length - 1].t)}</span></div><div class="row sub"><span>Min. ${money(Math.min(...vs))}</span><span>Max. ${money(Math.max(...vs))}</span></div>
+    <div class="row sub"><span>${fd(pts[0].t)}</span><span>${now ? (p.pcd ? 'cours du ' + dfr(p.pcd) : 'aujourd’hui') : fd(pts[pts.length - 1].t)}</span></div><div class="row sub"><span>Min. ${money(Math.min(...vs))}</span><span>Max. ${money(Math.max(...vs))}</span></div>
     <div class="sub">Pointillés : prix de revient moyen (${px4(x.pru)})</div></div>`;
 }
 /* Anneau + légende : seg = [{n, v, c, t}] (t = onglet à ouvrir au toucher, facultatif) */
@@ -612,7 +612,7 @@ function endCard() { // taux d’endettement, comparé au seuil de 35 % appliqu�
 }
 function capForm() { // capacité d’emprunt : mensualité encore possible sous 35 %, convertie en capital
   const x = endet(), q = {t: 3.5, y: 25, as: .3, ...(S.cap || {})};
-  openSheet('Capacité d’emprunt', `<div class="sub" style="margin-top:8px">Calcul à partir de vos revenus (${money(x.rev)} par mois, dont 70 % des loyers) et de vos mensualités actuelles (${money(x.ch)}), avec le seuil de 35 % utilisé par les banques.</div>` +
+  openSheet('Capacité d’emprunt', `<div class="sub" style="margin-top:8px">Calcul à partir de vos revenus (${money(x.rev)} par mois${x.loy > 0 ? ', dont 70 % des loyers perçus, soit ' + money(x.loy) : ''}) et de vos mensualités actuelles (${money(x.ch)}), avec le seuil de 35 % utilisé par les banques.</div>` +
     F.n('t', 'Taux du crédit (% par an)', q.t, 'pattern="[0-9 ]*([,.][0-9]{0,3})?" required') + F.n('y', 'Durée (années)', q.y, 'pattern="[0-9]{1,2}" required') + F.n('as', 'Assurance emprunteur (% du capital par an)', q.as, 'pattern="[0-9 ]*([,.][0-9]{0,3})?"') + '<div class="item capr" style="margin-top:12px"></div>', {
     ok: f => { S.cap = {t: num(f.get('t')), y: num(f.get('y')), as: num(f.get('as'))}; },
     init: f => { const E = f.elements, c = () => {
@@ -760,7 +760,7 @@ function pRow(b, e, p) {
     : s ? `<div class="lot clk" data-a="editS" ${at} data-l="${l.id}"><div class="row"><span>${dt(l)}</span><span class="sub">Vente ${hq(qf(num(l.q)))} × ${px4(num(l.px))}</span><b class="neg">${S.set.hide ? '' : '−'}${money(rd(num(l.q) * num(l.px), 2))}</b></div>${vs(l)}</div>`
     : `<div class="lot row clk" data-a="editL" ${at} data-l="${l.id}"><span>${l.d ? dfr(l.d) : 'Sans date'}</span><span class="sub">${hq(qf(num(l.q)))} × ${px4(num(l.pa))}</span><b>${money(rd(num(l.q) * num(l.pa), 2))}</b></div>`).join('');
   const nb = p.v.length + ' achat' + (p.v.length > 1 ? 's' : '') + (vt.length ? ', ' + vt.length + ' vente' + (vt.length > 1 ? 's' : '') : '') + (dv.length ? ', ' + dv.length + ' dividende' + (dv.length > 1 ? 's' : '') : '');
-  return `<div class="item"><div class="clk" data-a="editP" ${at}><div class="row"><div><b>${esc(p.nom)}</b><div class="sub"><span class="tag">${esc(p.type)}</span> ${esc(p.isin || '')}</div><div class="sub">${hq(qf(x.q))} parts, PRU ${px4(x.pru)}, cours ${coursTxt(p)}</div></div>
+  return `<div class="item"><div class="clk" data-a="editP" ${at}><div class="row"><div><b>${esc(p.nom)}</b><div class="sub"><span class="tag">${esc(p.type)}</span> ${esc(p.isin || '')}</div><div class="sub">${hq(qf(x.q))} parts, PRU ${px4(x.pru)}, cours ${coursTxt(p)}${p.pcd ? ' au ' + dfr(p.pcd) : ''}</div></div>
     <div class="r"><b>${money(x.cur)}</b><div class="sub">${plTxt(x)}</div></div></div><div class="sub">Investi ${money(x.inv)}, frais ${money(x.fr)}</div>${vt.length ? `<div class="sub">Plus-value réalisée (ventes partielles) : ${sg(x.real)}</div>` : ''}${dv.length ? `<div class="sub">Dividendes et coupons reçus : ${money(x.div)}</div>` : ''}${xTxt([p])}${x.short ? '<div class="sub neg">Une vente porte sur des parts non détenues à sa date : vérifiez les achats et les ventes.</div>' : ''}</div>
     <details data-p="${p.id}"${OPEN.has(p.id) ? ' open' : ''}><summary>${nb}</summary>${pChart(p)}${lots}</details>
     <div class="row" style="margin-top:10px;gap:8px"><button class="btn" style="flex:1;padding:9px 6px" data-a="addL" ${at}>Achat</button>${x.q > 0 ? `<button class="btn" style="flex:1;padding:9px 6px" data-a="addS" ${at}>Vente</button>` : ''}<button class="btn" style="flex:1;padding:9px 6px" data-a="addD" ${at}>Dividende</button></div></div>`;
@@ -1073,7 +1073,7 @@ function rapportPdfRaw(sec) { // rapport du profil actif, complet ou limité aux
       const y = agg(en.p.filter(p => !off(p))); d.row(en.nom || en.type, eur(y.cur), {b: 1, ind: 8}); d.sub('Investi ' + eur(y.inv) + ', frais ' + eur(y.fr) + ', plus-value ' + pv(y, y.inv) + (EPL[en.type] ? ', versements ' + eur(envVers(en)) + ' sur ' + eur(EPL[en.type]) : ''), {ind: 8});
       en.p.filter(p => !off(p)).forEach(p => {
         const z = pr(p); d.row(p.nom, eur(z.cur), {ind: 16});
-        d.sub(p.type + (p.isin ? ', ' + p.isin : '') + ' - ' + qf(z.q) + ' parts, prix de revient ' + nf4.format(z.pru) + ', cours ' + nf4.format(num(p.pc)) + ', investi ' + eur(z.inv) + ', frais ' + eur(z.fr) + ', plus-value ' + pv(z, z.inv) + (z.real ? ', plus-value réalisée sur ventes partielles ' + sg2(z.real) : '') + (z.div ? ', dividendes reçus ' + eur(z.div) : '') + ', ' + p.v.length + ' achat' + (p.v.length > 1 ? 's' : ''), {ind: 16});
+        d.sub(p.type + (p.isin ? ', ' + p.isin : '') + ' - ' + qf(z.q) + ' parts, prix de revient ' + nf4.format(z.pru) + ', cours ' + nf4.format(num(p.pc)) + (p.pcd ? ' au ' + dfr(p.pcd) : '') + ', investi ' + eur(z.inv) + ', frais ' + eur(z.fr) + ', plus-value ' + pv(z, z.inv) + (z.real ? ', plus-value réalisée sur ventes partielles ' + sg2(z.real) : '') + (z.div ? ', dividendes reçus ' + eur(z.div) : '') + ', ' + p.v.length + ' achat' + (p.v.length > 1 ? 's' : ''), {ind: 16});
       });
     });
   });
@@ -1392,12 +1392,12 @@ function pForm(bid, eid, pid) {
     F.s('type', 'Type de produit', PT, p.type) + F.t('nom', 'Nom', p.nom, 'required') +
     F.t('isin', 'Code ISIN (facultatif)', p.isin, 'maxlength="12" autocapitalize="characters" pattern="[A-Za-z]{2}[A-Za-z0-9]{9}[0-9]" title="12 caractères, par exemple FR0000120271"') +
     F.s('dev', 'Devise de cotation', Object.keys(DEV), p.dev || 'EUR') + '<div data-g="fx">' + F.n('pcx', 'Cours actuel dans cette devise', p.pcx, P4 + ' required') + F.n('fx', 'Taux de change : 1 unité de cette devise = … €', p.fx, 'pattern="[0-9 ]*([,.][0-9]{0,6})?" title="Au plus 6 chiffres après la virgule" required') + '<div class="sub" style="margin-top:6px">Le cours en euros se calcule tout seul. Les achats restent saisis en euros (montant réellement payé).</div></div>' +
-    F.n('pc', 'Prix actuel unitaire (€)', p.pc === '' ? '' : rd(p.pc, 4), P4 + ' required') + (n ? '' : F.d('ds', 'Date de vente (le produit est archivé à cette date)', p.ds) + F.n('mv', 'Montant de la vente (€), vide = valeur au dernier cours', p.mv, P2)) + (n ? '<label style="margin-top:20px;color:var(--tx)"><b>Premier achat</b></label>' + lotFields({}, intQ(p.type)) : ''), {
+    F.n('pc', 'Prix actuel unitaire (€)', p.pc === '' ? '' : rd(p.pc, 4), P4 + ' required') + F.d('pcd', 'Date du cours', p.pcd || (n ? today() : '')) + (n ? '' : F.d('ds', 'Date de vente (le produit est archivé à cette date)', p.ds) + F.n('mv', 'Montant de la vente (€), vide = valeur au dernier cours', p.mv, P2)) + (n ? '<label style="margin-top:20px;color:var(--tx)"><b>Premier achat</b></label>' + lotFields({}, intQ(p.type)) : ''), {
     ok: f => { const dev = f.get('dev'), xd = dev !== 'EUR', pc = xd ? rd(num(f.get('pcx')) * num(f.get('fx')), 4) : rd(f.get('pc'), 4);
-      const v = {type: f.get('type'), nom: f.get('nom').trim(), isin: f.get('isin').trim().toUpperCase(), dev, pcx: xd ? rd(f.get('pcx'), 4) : '', fx: xd ? num(f.get('fx')) : '', pc, pcd: n || pc !== num(p.pc) ? today() : (p.pcd || ''), ds: f.get('ds') || '', mv: (f.get('mv') || '').trim() === '' ? '' : rd(f.get('mv'), 2)}; const was = !n && off(p); if (n) e.p.push({id: uid(), ...v, v: [lotVal(f)]}); else Object.assign(p, v); if (!n && !was && off(p)) AFTER = () => tForm(p, ventePr(p).sale, p.ds, 'Vente de ' + p.nom); },
+      const v = {type: f.get('type'), nom: f.get('nom').trim(), isin: f.get('isin').trim().toUpperCase(), dev, pcx: xd ? rd(f.get('pcx'), 4) : '', fx: xd ? num(f.get('fx')) : '', pc, pcd: f.get('pcd') || (n || pc !== num(p.pc) ? today() : ''), ds: f.get('ds') || '', mv: (f.get('mv') || '').trim() === '' ? '' : rd(f.get('mv'), 2)}; const was = !n && off(p); if (n) e.p.push({id: uid(), ...v, v: [lotVal(f)]}); else Object.assign(p, v); if (!n && !was && off(p)) AFTER = () => tForm(p, ventePr(p).sale, p.ds, 'Vente de ' + p.nom); },
     del: n ? 0 : () => { e.p = e.p.filter(x => x !== p); },
     init: f => { const E = f.elements, ux = () => { const xd = E.dev.value !== 'EUR'; showG(f.querySelector('[data-g=fx]'), xd); E.pc.readOnly = xd; if (xd && num(E.pcx.value) > 0 && num(E.fx.value) > 0) E.pc.value = vIn(rd(num(E.pcx.value) * num(E.fx.value), 4)); }; // devise : cours en euros calculé
-      E.dev.addEventListener('change', ux); f.addEventListener('input', e => { if (e.target === E.pcx || e.target === E.fx) ux(); }); ux();
+      E.dev.addEventListener('change', ux); f.addEventListener('input', e => { if (e.target === E.pcx || e.target === E.fx) ux(); if ([E.pc, E.pcx, E.fx].includes(e.target) && !E.pcd.dataset.m) E.pcd.value = today(); if (e.target === E.pcd) E.pcd.dataset.m = 1; }); ux(); // un nouveau cours prend la date du jour, sauf date choisie à la main
       if (!n) return; const req = () => { E.pa.required = intQ(E.type.value); };
       E.type.addEventListener('change', req); req(); bindQty(f, () => intQ(E.type.value)); }
   });
@@ -1448,9 +1448,9 @@ function coursForm() { // mise à jour des cours de tous les produits en une foi
   const L = []; S.inv.forEach(b => b.e.forEach(e => e.p.filter(p => !off(p) && pr(p).q > 0).forEach(p => L.push({b, e, p}))));
   if (!L.length) { toast('Aucun produit à mettre à jour'); return; }
   const devs = [...new Set(L.map(o => o.p.dev).filter(d => d && d !== 'EUR'))], fx0 = d => { const p = L.find(o => o.p.dev === d); return p ? p.p.fx : ''; };
-  openSheet('Mettre à jour les cours', devs.map(d => F.n('fx-' + d, 'Taux de change : 1 ' + d + ' = … €', fx0(d), 'pattern="[0-9 ]*([,.][0-9]{0,6})?" required')).join('') +
+  openSheet('Mettre à jour les cours', F.d('dc', 'Date des cours', today()) + devs.map(d => F.n('fx-' + d, 'Taux de change : 1 ' + d + ' = … €', fx0(d), 'pattern="[0-9 ]*([,.][0-9]{0,6})?" required')).join('') +
     L.map(({b, e, p}) => { const xd = p.dev && p.dev !== 'EUR', lab = esc(p.nom) + ' <span class="sub">(' + esc(b.nom) + ', ' + esc(e.nom || e.type) + ')</span>'; return xd ? F.n('pcx-' + p.id, lab + ', cours en ' + p.dev, rd(p.pcx, 4), P4 + ' required') : F.n('pc-' + p.id, lab, rd(p.pc, 4), P4 + ' required'); }).join(''), {
-    ok: f => { L.forEach(({p}) => { if (p.dev && p.dev !== 'EUR') { p.pcx = rd(f.get('pcx-' + p.id), 4); p.fx = num(f.get('fx-' + p.dev)); p.pc = rd(p.pcx * p.fx, 4); } else p.pc = rd(f.get('pc-' + p.id), 4); p.pcd = today(); }); toast('Cours mis à jour'); }
+    ok: f => { L.forEach(({p}) => { if (p.dev && p.dev !== 'EUR') { p.pcx = rd(f.get('pcx-' + p.id), 4); p.fx = num(f.get('fx-' + p.dev)); p.pc = rd(p.pcx * p.fx, 4); } else p.pc = rd(f.get('pc-' + p.id), 4); p.pcd = f.get('dc') || today(); }); toast('Cours mis à jour'); }
   });
 }
 
@@ -1524,7 +1524,7 @@ function applyOps(e, ops, dry) { // ajoute les opérations (sans doublon) ; dry 
     if (dry && !nouveaux[key]) return;
     const it = o.k === 'dv' ? {id: uid(), d: o.d, m: o.m} : o.k === 'v' ? {id: uid(), d: o.d, q: o.q, pa: o.pa, fr: o.fr, ft: '€'} : {id: uid(), d: o.d, q: o.q, px: o.pa, fr: o.fr};
     if (!dry || nouveaux[key]) (p[o.k] = p[o.k] || []).push(it);
-    if (o.k !== 'dv' && nouveaux[key]) p.pc = o.pa; // nouveau produit : cours = dernier prix connu
+    if (o.k !== 'dv' && nouveaux[key]) { p.pc = o.pa; p.pcd = o.d; } // nouveau produit : cours = dernier prix connu
   });
   if (!dry) touches.forEach(p => { if (pr(p).short) n.short++; if (pr(p).q === 0 && (p.vt || []).length && !off(p)) { p.ds = p.vt.map(x => x.d).sort().pop(); p.dsAuto = 1; } });
   return n;
